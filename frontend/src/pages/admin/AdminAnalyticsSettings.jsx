@@ -124,6 +124,8 @@ export function AdminSettingsPage() {
   const [pw, setPw] = useState({ current_password: '', new_password: '' });
   const [health, setHealth] = useState(null);
   const [logs, setLogs] = useState([]);
+  const [testingKey, setTestingKey] = useState('');
+  const [testResults, setTestResults] = useState({});
 
   const load = async () => {
     try {
@@ -183,6 +185,21 @@ export function AdminSettingsPage() {
     await logout();
   };
 
+  const runIntegrationTest = async (key, path) => {
+    setTestingKey(key);
+    try {
+      const res = await api.post(path);
+      setTestResults((prev) => ({ ...prev, [key]: res.data }));
+      showToast(res.data.message, res.data.ok ? 'success' : 'warning');
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      setTestResults((prev) => ({ ...prev, [key]: { ok: false, message: msg } }));
+      showToast(msg, 'error');
+    } finally {
+      setTestingKey('');
+    }
+  };
+
   if (!platform) {
     return (
       <div className="loading-screen" style={{ minHeight: '45vh' }}>
@@ -239,9 +256,69 @@ export function AdminSettingsPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Backend Status</span>{statusBadge(health.backend_status === 'healthy', 'Healthy', 'Issue')}</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Database ({health.database_engine})</span>{statusBadge(health.database_status === 'connected')}</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Gemini API ({health.gemini_model})</span>{statusBadge(health.gemini_api_configured, 'Configured')}</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Gmail SMTP</span>{statusBadge(health.smtp_configured, 'Configured')}</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Google OAuth</span>{statusBadge(health.google_oauth_configured, 'Configured')}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span>Gemini API ({health.gemini_model})</span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {statusBadge(health.gemini_api_configured, 'Configured')}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={testingKey === 'gemini'}
+                      onClick={() => runIntegrationTest('gemini', '/api/admin/settings/test-gemini')}
+                    >
+                      {testingKey === 'gemini' ? 'Testing...' : 'Test'}
+                    </button>
+                  </div>
+                </div>
+                {testResults.gemini && (
+                  <div className="subtle" style={{ fontSize: '0.78rem', color: testResults.gemini.ok ? '#34d399' : '#fbbf24' }}>
+                    {testResults.gemini.message}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span>Gmail SMTP</span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {statusBadge(health.smtp_configured, 'Configured')}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={testingKey === 'smtp'}
+                      onClick={() => runIntegrationTest('smtp', '/api/admin/settings/test-smtp')}
+                    >
+                      {testingKey === 'smtp' ? 'Testing...' : 'Test'}
+                    </button>
+                  </div>
+                </div>
+                {testResults.smtp && (
+                  <div className="subtle" style={{ fontSize: '0.78rem', color: testResults.smtp.ok ? '#34d399' : '#fbbf24' }}>
+                    {testResults.smtp.message}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span>Google OAuth</span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {statusBadge(health.google_oauth_configured, 'Configured')}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={testingKey === 'oauth'}
+                      onClick={() => runIntegrationTest('oauth', '/api/admin/settings/test-google-oauth')}
+                    >
+                      {testingKey === 'oauth' ? 'Checking...' : 'Check'}
+                    </button>
+                  </div>
+                </div>
+                {testResults.oauth && (
+                  <div className="subtle" style={{ fontSize: '0.78rem', color: testResults.oauth.ok ? '#34d399' : '#fbbf24' }}>
+                    {testResults.oauth.message}
+                  </div>
+                )}
+
+                <div className="subtle" style={{ fontSize: '0.76rem', paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                  Set keys in <code>backend/.env</code> (never stored in database) and restart the backend server to activate.
+                </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>App Version</span><strong>v{health.app_version}</strong></div>
               </div>
             </div>

@@ -1085,10 +1085,82 @@ def system_health(admin: User = Depends(get_current_admin), db: Session = Depend
         "gemini_api_configured": is_gemini_configured(),
         "gemini_model": settings.GEMINI_MODEL,
         "smtp_configured": is_smtp_configured(),
+        "smtp_sender_email": settings.SMTP_SENDER_EMAIL,
         "google_oauth_configured": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+        "google_redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "app_version": settings.APP_VERSION,
         "environment": settings.APP_ENV,
         "open_support_requests": int(open_tickets),
+    }
+
+
+@admin_router.post("/settings/test-gemini")
+async def test_gemini_connection(admin: User = Depends(get_current_admin)):
+    """Verify the configured GEMINI_API_KEY and GEMINI_MODEL against Google Gemini."""
+    import time
+    from app.services.gemini_service import GeminiServiceError, generate_content
+
+    if not is_gemini_configured():
+        return {"ok": False, "message": "GEMINI_API_KEY is missing in backend/.env."}
+    start = time.monotonic()
+    try:
+        text, tokens = await generate_content(
+            contents=[{"role": "user", "parts": [{"text": "Reply with exactly: OK"}]}],
+            temperature=0.0,
+            max_output_tokens=16,
+        )
+        ms = int((time.monotonic() - start) * 1000)
+        return {
+            "ok": True,
+            "model": settings.GEMINI_MODEL,
+            "latency_ms": ms,
+            "tokens_used": tokens,
+            "message": f"Connected to {settings.GEMINI_MODEL} ({ms} ms). Response: {text[:40]}",
+        }
+    except GeminiServiceError as exc:
+        return {"ok": False, "message": exc.message}
+
+
+@admin_router.post("/settings/test-smtp")
+def test_smtp_connection(admin: User = Depends(get_current_admin)):
+    """Verify Gmail SMTP authentication without sending an email."""
+    import smtplib
+    import ssl
+
+    if not is_smtp_configured():
+        return {"ok": False, "message": "SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD is missing in backend/.env."}
+    try:
+        context = ssl.create_default_context()
+        if settings.SMTP_USE_SSL:
+            with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, context=context, timeout=15) as server:
+                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
+        else:
+            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
+                server.starttls(context=context)
+                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
+        return {
+            "ok": True,
+            "message": f"Gmail SMTP login succeeded for {settings.SMTP_SENDER_EMAIL}.",
+        }
+    except Exception as exc:
+        return {"ok": False, "message": f"SMTP login failed: {exc}"}
+
+
+@admin_router.post("/settings/test-google-oauth")
+def test_google_oauth_config(admin: User = Depends(get_current_admin)):
+    """Verify Google OAuth 2.0 environment variables are complete."""
+    missing = []
+    if not settings.GOOGLE_CLIENT_ID:
+        missing.append("GOOGLE_CLIENT_ID")
+    if not settings.GOOGLE_CLIENT_SECRET:
+        missing.append("GOOGLE_CLIENT_SECRET")
+    if not settings.GOOGLE_REDIRECT_URI:
+        missing.append("GOOGLE_REDIRECT_URI")
+    if missing:
+        return {"ok": False, "message": f"Missing in backend/.env: {', '.join(missing)}"}
+    return {
+        "ok": True,
+        "message": f"Google OAuth configured. Redirect URI: {settings.GOOGLE_REDIRECT_URI}",
     }
 
 
