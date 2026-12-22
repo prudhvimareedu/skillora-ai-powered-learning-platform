@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Activity,
   CreditCard,
+  Inbox,
   IndianRupee,
   Receipt,
   Sparkles,
@@ -72,6 +73,17 @@ export function AdminOverview() {
           <Link to="/admin/transactions" className="btn btn-secondary btn-sm"><Receipt size={15} /> Transactions</Link>
         </div>
       </div>
+
+      {/* New Enquiries Notification Indicator */}
+      {c.new_enquiries > 0 && (
+        <div className="alert alert-info" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Inbox size={18} />
+            You have <strong>{c.new_enquiries}</strong> new / unreviewed contact {c.new_enquiries === 1 ? 'enquiry' : 'enquiries'}.
+          </span>
+          <Link to="/admin/enquiries" className="btn btn-primary btn-sm">Review Enquiries</Link>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid-3" style={{ marginBottom: 22 }}>

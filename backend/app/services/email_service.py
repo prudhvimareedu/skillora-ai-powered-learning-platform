@@ -147,3 +147,34 @@ def send_subscription_notification(to_email: str, name: str, plan_name: str, exp
         html,
         f"Hi {name}, your simulated {plan_name} subscription is active until {expires_at_str}.",
     )
+
+
+def send_enquiry_reply_email(
+    to_email: str,
+    recipient_name: str,
+    enquiry_uid: str,
+    original_subject: str,
+    reply_text: str,
+) -> bool:
+    import html as html_lib
+
+    safe_name = html_lib.escape(recipient_name)
+    safe_subject = html_lib.escape(original_subject)
+    safe_reply = html_lib.escape(reply_text).replace("\n", "<br/>")
+    html = _wrap_html(
+        f"Response to your enquiry ({enquiry_uid})",
+        f"""
+        <p>Hi {safe_name},</p>
+        <p>Thank you for contacting Skillora regarding <strong>{safe_subject}</strong>. Here is our response:</p>
+        <div style="margin:18px 0;padding:14px 16px;background:rgba(124,58,237,0.08);border-left:3px solid #7c3aed;border-radius:8px;color:#e2e8f0;">
+          {safe_reply}
+        </div>
+        <p style="font-size:12px;color:#94a3b8;">Reference ID: {enquiry_uid}</p>
+        """,
+    )
+    return send_email(
+        to_email,
+        f"Re: {original_subject} [{enquiry_uid}]",
+        html,
+        f"Hi {recipient_name},\n\nResponse to your enquiry ({enquiry_uid}) - {original_subject}:\n\n{reply_text}\n",
+    )

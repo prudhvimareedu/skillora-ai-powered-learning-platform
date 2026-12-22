@@ -289,3 +289,111 @@ def test_admin_manual_assignment_does_not_inflate_revenue(client):
     assert client.get("/api/admin/users/export/csv", headers=admin_headers).status_code == 200
     assert client.get("/api/admin/transactions/export/csv", headers=admin_headers).status_code == 200
     assert client.get("/api/admin/analytics?range=30d", headers=admin_headers).status_code == 200
+
+
+def test_contact_enquiry_full_lifecycle_and_security(client):
+    # 1. Visitor submits enquiry without login
+    res = client.post(
+        "/api/enquiries",
+        json={
+            "full_name": "Demo Visitor",
+            "email": "visitor@example.com",
+            "subject": "Question about Resume Analyzer",
+            "category": "AI Tools Support",
+            "message": "Does the Resume Analyzer accept DOCX files up to 10 MB?",
+        },
+    )
+    assert res.status_code == 201, res.text
+    enq_id = res.json()["id"]
+    enq_uid = res.json()["enquiry_uid"]
+    assert enq_uid.startswith("ENQ-")
+
+    # 2. Duplicate rapid submission is blocked
+    dup = client.post(
+        "/api/enquiries",
+        json={
+            "full_name": "Demo Visitor",
+            "email": "visitor@example.com",
+            "subject": "Question about Resume Analyzer",
+            "category": "AI Tools Support",
+            "message": "Duplicate click test message body.",
+        },
+    )
+    assert dup.status_code == 429
+
+    # 3. Anonymous & normal users cannot access admin enquiry APIs
+    assert client.get("/api/admin/enquiries").status_code == 401
+    user_headers, reg = _register_and_login(client)
+    assert client.get("/api/admin/enquiries", headers=user_headers).status_code == 403
+    assert client.get(f"/api/admin/enquiries/{enq_id}", headers=user_headers).status_code == 403
+
+    # 4. Authenticated user enquiry automatically links user_id
+    res_u = client.post(
+        "/api/enquiries",
+        json={
+            "full_name": "Registered Learner",
+            "email": "learner@test.com",
+            "subject": "Billing question",
+            "category": "Subscription and Billing",
+            "message": "I want to verify how simulated 30-day billing expiry works.",
+        },
+        headers=user_headers,
+    )
+    assert res_u.status_code == 201
+    u_enq_id = res_u.json()["id"]
+
+    # 5. Admin inspects summary, list, and detail
+    admin_headers = _login_admin(client)
+    summary = client.get("/api/admin/enquiries/summary", headers=admin_headers).json()
+    assert summary["total"] == 2
+    assert summary["new"] == 2
+    assert summary["unread"] == 2
+
+    listed = client.get("/api/admin/enquiries?search=Resume", headers=admin_headers).json()
+    assert listed["total"] == 1
+    assert listed["enquiries"][0]["enquiry_uid"] == enq_uid
+
+    u_detail = client.get(f"/api/admin/enquiries/{u_enq_id}", headers=admin_headers).json()
+    assert u_detail["linked_user"]["id"] == reg["user"]["id"]
+
+    # 6. Admin updates status, priority, reviewed, and private admin notes
+    upd = client.patch(
+        f"/api/admin/enquiries/{enq_id}",
+        json={"status": "Resolved", "priority": "High", "is_reviewed": True, "admin_notes": "Internal note: answered via email."},
+        headers=admin_headers,
+    )
+    assert upd.status_code == 200
+    assert upd.json()["status"] == "Resolved"
+    assert upd.json()["priority"] == "High"
+    assert upd.json()["is_reviewed"] is True
+    assert "Internal note" in upd.json()["admin_notes"]
+
+    # 7. Admin reply tracks real SMTP outcome (never lies when delivery fails)
+    with (
+        patch("app.api.enquiries.is_smtp_configured", return_value=True),
+        patch("app.api.enquiries.send_enquiry_reply_email", return_value=True),
+    ):
+        rep_ok = client.post(
+            f"/api/admin/enquiries/{u_enq_id}/reply",
+            json={"reply_message": "Simulated plans last 30 days and revert to Free automatically.", "send_email": True},
+            headers=admin_headers,
+        )
+        assert rep_ok.status_code == 201
+        assert rep_ok.json()["email_status"] == "sent"
+        assert rep_ok.json()["enquiry"]["status"] == "In Progress"
+
+    with (
+        patch("app.api.enquiries.is_smtp_configured", return_value=True),
+        patch("app.api.enquiries.send_enquiry_reply_email", return_value=False),
+    ):
+        rep_fail = client.post(
+            f"/api/admin/enquiries/{u_enq_id}/reply",
+            json={"reply_message": "Follow-up message when SMTP fails.", "send_email": True},
+            headers=admin_headers,
+        )
+        assert rep_fail.status_code == 201
+        assert rep_fail.json()["email_status"] == "failed"
+
+    # Admin overview reflects remaining unread count (0 after both reviewed/replied)
+    ov = client.get("/api/admin/overview", headers=admin_headers).json()
+    assert ov["cards"]["new_enquiries"] == 0

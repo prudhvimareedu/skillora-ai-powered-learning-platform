@@ -17,7 +17,7 @@ export function CountUp({ value, duration = 600, decimals = 0, prefix = '', suff
     let frameId;
     const startTime = performance.now();
     const step = (now) => {
-      const progress = Math.min(1, (now - startTime) / duration);
+      const progress = Math.max(0, Math.min(1, (now - startTime) / duration));
       const eased = 1 - Math.pow(1 - progress, 3);
       setDisplay(numeric * eased);
       if (progress < 1) frameId = requestAnimationFrame(step);

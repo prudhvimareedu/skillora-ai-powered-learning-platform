@@ -27,6 +27,8 @@ from app.models.entities import (
     FeatureRequest,
     AdminActivityLog,
     PlatformSettings,
+    ContactEnquiry,
+    EnquiryReply,
 )
 
 __all__ = [
@@ -58,4 +60,6 @@ __all__ = [
     "FeatureRequest",
     "AdminActivityLog",
     "PlatformSettings",
+    "ContactEnquiry",
+    "EnquiryReply",
 ]

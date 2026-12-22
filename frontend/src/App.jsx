@@ -26,6 +26,7 @@ import { AdminOverview } from './pages/admin/AdminOverview';
 import { AdminUserDetailPage, AdminUsersPage } from './pages/admin/AdminUsers';
 import { AdminSubscriptionsPage, AdminTransactionsPage } from './pages/admin/AdminSubscriptionsTransactions';
 import { AdminAnalyticsPage, AdminSettingsPage } from './pages/admin/AdminAnalyticsSettings';
+import { AdminEnquiriesPage } from './pages/admin/AdminEnquiries';
 import { initAnalytics, trackPageView } from './services/analytics';
 
 function AnalyticsTracker() {
@@ -106,6 +107,7 @@ export default function App() {
             <Route path="subscriptions" element={<AdminSubscriptionsPage />} />
             <Route path="transactions" element={<AdminTransactionsPage />} />
             <Route path="analytics" element={<AdminAnalyticsPage />} />
+            <Route path="enquiries" element={<AdminEnquiriesPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
           </Route>
 

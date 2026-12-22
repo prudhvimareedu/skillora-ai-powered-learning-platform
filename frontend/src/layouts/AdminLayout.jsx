@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   CreditCard,
+  Inbox,
   LayoutGrid,
   LogOut,
   Menu,
@@ -16,11 +17,30 @@ import {
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { useApp } from '../contexts/AppContext';
+import { api } from '../services/api';
 
 export function AdminLayout() {
   const { user, settings, updatePreferences, logout } = useApp();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [unreadEnquiries, setUnreadEnquiries] = useState(0);
+
+  const loadUnread = useCallback(() => {
+    api
+      .get('/api/admin/enquiries/summary')
+      .then((res) => setUnreadEnquiries(res.data?.unread || 0))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadUnread();
+    const timer = setInterval(loadUnread, 30000);
+    window.addEventListener('skillora:enquiries-updated', loadUnread);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('skillora:enquiries-updated', loadUnread);
+    };
+  }, [loadUnread]);
 
   const handleLogout = async () => {
     await logout();
@@ -33,6 +53,7 @@ export function AdminLayout() {
     { to: '/admin/subscriptions', label: 'Subscriptions', icon: CreditCard },
     { to: '/admin/transactions', label: 'Transactions', icon: Receipt },
     { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+    { to: '/admin/enquiries', label: 'Enquiries', icon: Inbox, badge: unreadEnquiries },
     { to: '/admin/settings', label: 'Admin Settings', icon: Settings },
   ];
 
@@ -65,6 +86,11 @@ export function AdminLayout() {
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="nav-badge-count" aria-label={`${item.badge} unreviewed enquiries`}>
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                )}
               </NavLink>
             );
           })}

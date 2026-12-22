@@ -466,3 +466,46 @@ class PlatformSettings(Base):
     alert_transaction = Column(Boolean, nullable=False, default=True)
     alert_ai_failure = Column(Boolean, nullable=False, default=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class ContactEnquiry(Base):
+    __tablename__ = "contact_enquiries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    enquiry_uid = Column(String(32), unique=True, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    full_name = Column(String(150), nullable=False)
+    email = Column(String(255), nullable=False, index=True)
+    subject = Column(String(200), nullable=False)
+    category = Column(String(64), nullable=False, default="General Enquiry", index=True)
+    message = Column(Text, nullable=False)
+    status = Column(String(32), nullable=False, default="New", index=True)  # New, In Progress, Resolved, Closed
+    priority = Column(String(24), nullable=False, default="Medium", index=True)  # Low, Medium, High
+    is_reviewed = Column(Boolean, nullable=False, default=False, index=True)
+    admin_notes = Column(Text, nullable=True, default="")
+    ip_address = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    replies = relationship(
+        "EnquiryReply",
+        back_populates="enquiry",
+        cascade="all, delete-orphan",
+        order_by="EnquiryReply.created_at.asc()",
+    )
+
+
+class EnquiryReply(Base):
+    __tablename__ = "enquiry_replies"
+
+    id = Column(Integer, primary_key=True, index=True)
+    enquiry_id = Column(Integer, ForeignKey("contact_enquiries.id", ondelete="CASCADE"), nullable=False, index=True)
+    admin_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    admin_name = Column(String(150), nullable=False, default="Administrator")
+    reply_message = Column(Text, nullable=False)
+    email_status = Column(String(32), nullable=False, default="not_sent")  # sent, failed, not_configured
+    email_error = Column(String(255), nullable=True)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
+    enquiry = relationship("ContactEnquiry", back_populates="replies")

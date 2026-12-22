@@ -8,6 +8,7 @@ from app.api.ai_chat import router as ai_chat_router
 from app.api.ai_tools import interview_router, resume_router, summarizer_router
 from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
+from app.api.enquiries import admin_enquiry_router, public_enquiry_router
 from app.api.profile import router as profile_router
 from app.api.settings_support import (
     files_router,
@@ -65,8 +66,10 @@ app.include_router(history_router)
 app.include_router(settings_router)
 app.include_router(notifications_router)
 app.include_router(support_router)
+app.include_router(public_enquiry_router)
 app.include_router(files_router)
 app.include_router(admin_router)
+app.include_router(admin_enquiry_router)
 
 
 @app.get("/")

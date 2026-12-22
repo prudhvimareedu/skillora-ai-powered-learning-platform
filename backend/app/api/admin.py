@@ -18,6 +18,7 @@ from app.models.entities import (
     AIUsageRecord,
     AdminActivityLog,
     AuthSession,
+    ContactEnquiry,
     PasswordResetToken,
     PaymentReceipt,
     PlatformSettings,
@@ -112,6 +113,12 @@ def admin_overview(admin: User = Depends(get_current_admin), db: Session = Depen
         .scalar()
         or 0
     )
+    new_enquiries_count = int(
+        db.query(func.count(ContactEnquiry.id))
+        .filter(or_(ContactEnquiry.status == "New", ContactEnquiry.is_reviewed.is_(False)))
+        .scalar()
+        or 0
+    )
 
     today = utc_now().date()
     reg_growth = []
@@ -162,6 +169,7 @@ def admin_overview(admin: User = Depends(get_current_admin), db: Session = Depen
             "paid_subscribers": paid_users,
             "total_simulated_revenue": round(total_sim_revenue, 2),
             "total_ai_requests": total_ai_requests,
+            "new_enquiries": new_enquiries_count,
         },
         "charts": {
             "registration_growth": reg_growth,
