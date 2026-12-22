@@ -1,0 +1,291 @@
+import io
+import os
+import tempfile
+from datetime import timedelta
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from docx import Document
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+# Configure test env BEFORE importing app
+os.environ["APP_ENV"] = "test"
+os.environ["DATABASE_URL"] = "sqlite:///./test_skillora.db"
+os.environ["JWT_SECRET_KEY"] = "test-secret-key-for-skillora-pytest-suite-123456"
+os.environ["ADMIN_BOOTSTRAP_EMAIL"] = "admin@skilloratest.com"
+os.environ["ADMIN_BOOTSTRAP_PASSWORD"] = "AdminPass123!"
+os.environ["GEMINI_API_KEY"] = "fake-test-key"
+os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="skillora_test_uploads_")
+
+from app.core.database import Base, get_db  # noqa: E402
+from app.core.security import utc_now  # noqa: E402
+from app.core.seed import seed_database  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models.entities import (  # noqa: E402
+    AIUsageRecord,
+    ChatConversation,
+    ChatMessage,
+    User,
+    UserSubscription,
+)
+
+TEST_DB_URL = "sqlite:///./test_skillora.db"
+test_engine = create_engine(TEST_DB_URL, connect_args={"check_same_thread": False})
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+app.dependency_overrides[get_db] = override_get_db
+
+
+@pytest.fixture(autouse=True)
+def reset_db():
+    Base.metadata.drop_all(bind=test_engine)
+    Base.metadata.create_all(bind=test_engine)
+    db = TestingSessionLocal()
+    seed_database(db)
+    db.close()
+    yield
+    Base.metadata.drop_all(bind=test_engine)
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def _register_and_login(client: TestClient, email="learner@test.com", password="password123", name="Test Learner"):
+    res = client.post("/api/auth/register", json={"full_name": name, "email": email, "password": password})
+    assert res.status_code == 201, res.text
+    token = res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}, res.json()
+
+
+def _login_admin(client: TestClient):
+    res = client.post(
+        "/api/auth/admin/login",
+        json={"email": "admin@skilloratest.com", "password": "AdminPass123!"},
+    )
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+
+def test_health_and_plans(client):
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    assert h.json()["status"] == "ok"
+
+    plans = client.get("/api/subscriptions/plans")
+    assert plans.status_code == 200
+    codes = [p["code"] for p in plans.json()["plans"]]
+    assert codes == ["free", "starter", "pro", "premium"]
+
+
+def test_register_duplicate_login_logout_and_me(client):
+    headers, reg_data = _register_and_login(client)
+    assert reg_data["user"]["subscription"]["plan_code"] == "free"
+
+    # Duplicate email blocked
+    dup = client.post(
+        "/api/auth/register",
+        json={"full_name": "Again", "email": "learner@test.com", "password": "password123"},
+    )
+    assert dup.status_code == 409
+
+    # Wrong password rejected
+    bad = client.post("/api/auth/login", json={"email": "learner@test.com", "password": "wrong"})
+    assert bad.status_code == 401
+
+    # Valid login succeeds
+    ok = client.post("/api/auth/login", json={"email": "learner@test.com", "password": "password123", "remember_me": True})
+    assert ok.status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 200
+
+    # Logout revokes session
+    lo = client.post("/api/auth/logout", headers=headers)
+    assert lo.status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_admin_rbac_and_privacy_isolation(client):
+    user_headers, reg = _register_and_login(client)
+    user_id = reg["user"]["id"]
+
+    # Normal user cannot access admin endpoints
+    assert client.get("/api/admin/overview", headers=user_headers).status_code == 403
+    assert client.get("/api/admin/users", headers=user_headers).status_code == 403
+
+    # Seed a private chat message for the user
+    db = TestingSessionLocal()
+    conv = ChatConversation(user_id=user_id, title="Secret Topic")
+    db.add(conv)
+    db.flush()
+    db.add(ChatMessage(conversation_id=conv.id, user_id=user_id, role="user", content="VERY_PRIVATE_SECRET_CONTENT"))
+    db.commit()
+    db.close()
+
+    # Admin logs in via dedicated endpoint and views user details
+    admin_headers = _login_admin(client)
+    detail = client.get(f"/api/admin/users/{user_id}", headers=admin_headers)
+    assert detail.status_code == 200
+    assert "VERY_PRIVATE_SECRET_CONTENT" not in detail.text
+    assert "privacy_notice" in detail.json()
+
+
+def test_forgot_password_no_enumeration(client):
+    _register_and_login(client)
+    r1 = client.post("/api/auth/forgot-password", json={"email": "learner@test.com"})
+    r2 = client.post("/api/auth/forgot-password", json={"email": "nobody@test.com"})
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r1.json()["message"] == r2.json()["message"]
+
+
+def test_subscription_simulated_payment_and_expiry(client):
+    headers, reg = _register_and_login(client)
+    user_id = reg["user"]["id"]
+
+    # Simulated failure must NOT activate plan
+    init_fail = client.post("/api/payments/initiate", json={"plan_code": "pro", "payment_method": "upi"}, headers=headers)
+    assert init_fail.status_code == 200
+    tx_fail = init_fail.json()["transaction_uid"]
+    comp_fail = client.post("/api/payments/complete", json={"transaction_uid": tx_fail, "outcome": "failed"}, headers=headers)
+    assert comp_fail.status_code == 200
+    assert comp_fail.json()["status"] == "failed"
+    assert client.get("/api/subscriptions/current", headers=headers).json()["plan_code"] == "free"
+
+    # Simulated success activates Pro for 30 days
+    init_ok = client.post("/api/payments/initiate", json={"plan_code": "pro", "payment_method": "card"}, headers=headers)
+    tx_ok = init_ok.json()["transaction_uid"]
+    comp_ok = client.post("/api/payments/complete", json={"transaction_uid": tx_ok, "outcome": "success"}, headers=headers)
+    assert comp_ok.status_code == 200
+    assert comp_ok.json()["status"] == "success"
+    assert comp_ok.json()["receipt_number"].startswith("INV-")
+
+    # Second purchase while active is blocked
+    dup_buy = client.post("/api/payments/initiate", json={"plan_code": "premium", "payment_method": "upi"}, headers=headers)
+    assert dup_buy.status_code == 409
+
+    # Receipt download works
+    dl = client.get(f"/api/payments/receipts/{tx_ok}/download", headers=headers)
+    assert dl.status_code == 200
+    assert "SIMULATED PAYMENT RECEIPT" in dl.text
+
+    # Force expiry in DB and confirm auto-return to Free while preserving payment history
+    db = TestingSessionLocal()
+    sub = db.query(UserSubscription).filter(UserSubscription.user_id == user_id).first()
+    sub.expires_at = utc_now() - timedelta(minutes=5)
+    db.commit()
+    db.close()
+
+    cur = client.get("/api/subscriptions/current", headers=headers)
+    assert cur.json()["plan_code"] == "free"
+    hist = client.get("/api/payments/history", headers=headers)
+    assert len(hist.json()["transactions"]) == 2
+
+
+def test_ai_summarizer_quota_enforcement(client):
+    headers, _ = _register_and_login(client)
+    sample_text = "Skillora is an AI-powered learning and career platform designed to help students and professionals grow faster."
+
+    with patch("app.api.ai_tools.gemini_summarize_text", new=AsyncMock(return_value=("Concise summary.", 42))):
+        # Free plan allows 3 summaries/day
+        for _ in range(3):
+            res = client.post("/api/ai/summarizer/summarize", json={"text": sample_text}, headers=headers)
+            assert res.status_code == 200
+        # 4th request must be blocked with 429
+        blocked = client.post("/api/ai/summarizer/summarize", json={"text": sample_text}, headers=headers)
+        assert blocked.status_code == 429
+
+
+def test_ai_resume_analyzer_docx_mocked(client):
+    headers, _ = _register_and_login(client)
+    doc = Document()
+    doc.add_paragraph("Prudhvi Mareedu - Software Developer with Python, FastAPI, React, SQL, and Cloud experience.")
+    buf = io.BytesIO()
+    doc.save(buf)
+    buf.seek(0)
+
+    mock_report = {
+        "overall_score": 84,
+        "ats_score": 80,
+        "summary": "Solid technical resume.",
+        "feedback": {"strengths": ["Clear stack"], "weaknesses": [], "missing_information": [], "grammar_mistakes": [], "formatting_suggestions": [], "recommendations": []},
+        "improvements": {"sentence_rewrites": [], "suggested_summary": "Skilled developer.", "experience_tips": [], "project_tips": [], "recommended_skills": ["Docker"]},
+        "ats_analysis": {"compatibility_score": 80, "keywords_found": ["Python", "React"], "missing_keywords": ["Docker"], "formatting_compatibility": "Good", "recommendations": []},
+        "disclaimer": "Advisory only.",
+    }
+
+    with patch("app.api.ai_tools.gemini_analyze_resume", new=AsyncMock(return_value=(mock_report, 120))):
+        res = client.post(
+            "/api/ai/resume/analyze",
+            files={"file": ("resume.docx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"job_description": "Python FastAPI Developer"},
+            headers=headers,
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["overall_score"] == 84
+
+        # Second resume in same month on Free plan blocked (limit = 1/month)
+        res2 = client.post(
+            "/api/ai/resume/analyze",
+            files={"file": ("resume2.docx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            headers=headers,
+        )
+        assert res2.status_code == 429
+
+
+def test_ai_interview_flow_and_single_session_quota(client):
+    headers, _ = _register_and_login(client)
+
+    with (
+        patch("app.api.ai_tools.generate_interview_question", new=AsyncMock(return_value=("Explain REST vs GraphQL.", 30))),
+        patch("app.api.ai_tools.evaluate_interview_answer", new=AsyncMock(return_value=({"score": 8, "summary": "Good clarity.", "strengths": ["Clear"], "weaknesses": [], "improvement_suggestions": [], "ideal_answer_outline": "Compare over-fetching."}, 50))),
+        patch("app.api.ai_tools.generate_interview_report", new=AsyncMock(return_value=({"overall_score": 82, "verdict": "Strong Foundation", "strengths": ["Clear"], "weaknesses": [], "technical_evaluation": "Solid", "communication_feedback": "Clear", "improvement_suggestions": [], "recommended_topics": ["Caching"], "individual_summary": []}, 80))),
+    ):
+        start = client.post("/api/ai/interview/sessions", data={"job_role": "Web Developer", "difficulty": "Medium", "total_questions": "3"}, headers=headers)
+        assert start.status_code == 201
+        sid = start.json()["id"]
+
+        ans = client.post(f"/api/ai/interview/sessions/{sid}/answer", data={"answer": "REST uses fixed endpoints while GraphQL uses flexible queries."}, headers=headers)
+        assert ans.status_code == 200
+
+        comp = client.post(f"/api/ai/interview/sessions/{sid}/complete", headers=headers)
+        assert comp.status_code == 200
+        assert comp.json()["status"] == "completed"
+        assert comp.json()["report"]["overall_score"] == 82
+
+        # Starting a second interview session same day on Free plan is blocked (1/day)
+        blocked = client.post("/api/ai/interview/sessions", data={"job_role": "Python Developer", "difficulty": "Easy", "total_questions": "3"}, headers=headers)
+        assert blocked.status_code == 429
+
+
+def test_admin_manual_assignment_does_not_inflate_revenue(client):
+    user_headers, reg = _register_and_login(client)
+    admin_headers = _login_admin(client)
+    uid = reg["user"]["id"]
+
+    assign = client.post(
+        "/api/admin/subscriptions/assign",
+        json={"user_id": uid, "plan_code": "premium", "event_type": "admin_assigned", "notes": "Scholarship grant"},
+        headers=admin_headers,
+    )
+    assert assign.status_code == 200
+    assert client.get("/api/subscriptions/current", headers=user_headers).json()["plan_code"] == "premium"
+
+    overview = client.get("/api/admin/overview", headers=admin_headers).json()
+    assert overview["cards"]["total_simulated_revenue"] == 0.0
+
+    # CSV exports succeed
+    assert client.get("/api/admin/users/export/csv", headers=admin_headers).status_code == 200
+    assert client.get("/api/admin/transactions/export/csv", headers=admin_headers).status_code == 200
+    assert client.get("/api/admin/analytics?range=30d", headers=admin_headers).status_code == 200
