@@ -166,22 +166,24 @@ export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
                   onMouseEnter={() => setActiveIndex(idx)}
                   onFocus={() => setActiveIndex(idx)}
                   onClick={() => setActiveIndex(idx)}
-                  className={`folio-card folio-accent-${page.accent} ${isActive ? 'is-front' : ''}`}
+                  className={`folio-card-slot ${isActive ? 'is-front' : ''}`}
                   style={{
                     zIndex,
                     transform: `translate3d(${translateX}px, ${translateY}px, 0) rotate(${rotate}deg) scale(${scale})`,
                   }}
                 >
-                  <div className="folio-card-top">
-                    <span className="folio-card-num">{page.num}</span>
-                    <span className="folio-card-kicker">{page.kicker}</span>
-                  </div>
-                  <div className="folio-card-title">{page.title}</div>
-                  <p className="folio-card-heading">{page.heading}</p>
-                  {page.preview}
-                  <div className="folio-card-foot">
-                    <span>{page.metricLabel}</span>
-                    <strong>{page.metricValue}</strong>
+                  <div className={`folio-card-body folio-accent-${page.accent} folio-anim-${idx + 1} ${isActive ? 'is-front' : ''}`}>
+                    <div className="folio-card-top">
+                      <span className="folio-card-num">{page.num}</span>
+                      <span className="folio-card-kicker">{page.kicker}</span>
+                    </div>
+                    <div className="folio-card-title">{page.title}</div>
+                    <p className="folio-card-heading">{page.heading}</p>
+                    {page.preview}
+                    <div className="folio-card-foot">
+                      <span>{page.metricLabel}</span>
+                      <strong>{page.metricValue}</strong>
+                    </div>
                   </div>
                 </button>
               );
