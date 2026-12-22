@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Lock, Mail, Moon, Shield, Sun, User } from 'lucide-react';
 import { Logo } from '../../components/Logo';
+import { AuthBackdrop } from '../../components/AuthBackdrop';
 import { PasswordInput } from '../../components/PasswordInput';
 import { SkilloraFolioStage } from '../../components/SkilloraFolioStage';
 import { useApp } from '../../contexts/AppContext';
@@ -13,11 +14,13 @@ function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
 
   return (
     <div className="auth-split">
-      {/* Left Animated Skillora Brand Identity Panel */}
+      {/* Left Animated Skillora Brand Identity Panel with Architectural Backdrop */}
       <div className="auth-brand-pane">
+        <AuthBackdrop />
         <div className="auth-brand-topbar">
-          <Link to="/">
-            <Logo size={34} showTagline={false} />
+          <Link to="/" aria-label="Skillora Home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <Logo size={32} showText={false} showTagline={false} />
+            <span className="auth-brand-eyebrow">Official Portal</span>
           </Link>
           <span className="badge badge-slate">AI Learning Platform</span>
         </div>
@@ -28,12 +31,13 @@ function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
           <SkilloraFolioStage variant="auth" compact />
         </div>
         <div className="auth-brand-footer subtle">
-          Private workspace · Secure sessions · Real Gemini AI
+          SKILLORA · Learn. Improve. Achieve.
         </div>
       </div>
 
       {/* Right Clean Authentication Form Panel */}
       <div className="auth-form-pane">
+        <div className="auth-form-deco" aria-hidden="true" />
         <div className="auth-form-topbar">
           <button
             type="button"
