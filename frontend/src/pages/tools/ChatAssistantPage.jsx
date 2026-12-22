@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
+  ArrowLeft,
   Check,
   Copy,
   Edit3,
+  History,
   MessageSquarePlus,
   Paperclip,
   RefreshCw,
@@ -15,6 +18,7 @@ import { api, getErrorMessage, streamSSE } from '../../services/api';
 
 export function ChatAssistantPage() {
   const { showToast, t } = useApp();
+  const navigate = useNavigate();
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -25,6 +29,7 @@ export function ChatAssistantPage() {
   const [renamingId, setRenamingId] = useState(null);
   const [renameVal, setRenameVal] = useState('');
   const [usage, setUsage] = useState(null);
+  const [showMobileHistory, setShowMobileHistory] = useState(false);
   const fileRef = useRef(null);
   const bottomRef = useRef(null);
 
@@ -56,6 +61,7 @@ export function ChatAssistantPage() {
 
   const selectConversation = async (id) => {
     setActiveId(id);
+    setShowMobileHistory(false);
     try {
       const res = await api.get(`/api/ai/chat/conversations/${id}`);
       setMessages(res.data.messages || []);
@@ -210,20 +216,42 @@ export function ChatAssistantPage() {
 
   return (
     <div>
-      <div className="page-header" style={{ marginBottom: 16 }}>
-        <div>
-          <h1 className="page-title" style={{ fontSize: '1.45rem' }}>{t('toolChatTitle')}</h1>
+      <div className="page-header" style={{ marginBottom: 16, alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+          <button
+            type="button"
+            className="auth-icon-btn"
+            onClick={() => navigate('/dashboard/tools')}
+            title="Back to AI Tools"
+            aria-label="Back to AI Tools"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="page-title" style={{ fontSize: 'clamp(1.2rem, 3vw, 1.45rem)', lineHeight: 1.2 }}>
+              {t('toolChatTitle')}
+            </h1>
+          </div>
         </div>
-        {usage && (
-          <span className="badge badge-purple">
-            {usage.remaining}/{usage.limit} requests left today
-          </span>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm chat-history-toggle"
+            onClick={() => setShowMobileHistory((v) => !v)}
+          >
+            <History size={15} /> {showMobileHistory ? 'Hide Chats' : 'Chats'}
+          </button>
+          {usage && (
+            <span className="badge badge-purple">
+              {usage.remaining}/{usage.limit} requests left today
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="chat-layout">
         {/* Left Conversation Panel */}
-        <div className="card chat-panel" style={{ padding: 12 }}>
+        <div className={`card chat-panel chat-sidebar-panel ${showMobileHistory ? 'mobile-visible' : ''}`} style={{ padding: 12 }}>
           <button className="btn btn-primary btn-block btn-sm" onClick={handleNewChat} style={{ marginBottom: 12 }}>
             <MessageSquarePlus size={16} /> New Chat
           </button>
@@ -240,7 +268,7 @@ export function ChatAssistantPage() {
                     borderRadius: 10,
                     cursor: 'pointer',
                     background: activeId === c.id ? 'var(--gradient-soft)' : 'transparent',
-                    border: `1px solid ${activeId === c.id ? 'rgba(124,58,237,0.4)' : 'transparent'}`,
+                    border: `1px solid ${activeId === c.id ? 'var(--brand-primary)' : 'transparent'}`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',

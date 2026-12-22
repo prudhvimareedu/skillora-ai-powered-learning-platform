@@ -117,7 +117,7 @@ export function UserLayout() {
 
       <div className={`main-area ${collapsed ? 'sidebar-collapsed' : ''}`}>
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="topbar-left">
             <button
               className="btn btn-ghost btn-sm mobile-menu-btn"
               onClick={() => setMobileOpen((o) => !o)}
@@ -125,28 +125,29 @@ export function UserLayout() {
             >
               {mobileOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
-            <span className="badge badge-purple">
-              {user?.subscription?.plan_name || 'Free'} Plan
+            <span className="badge badge-purple topbar-plan-badge">
+              <span>{user?.subscription?.plan_name || 'Free'}</span>
+              <span className="hide-xs"> Plan</span>
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
+          <div className="topbar-right">
             <button
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm topbar-icon-btn"
               onClick={() => updatePreferences({ language: settings.language === 'en' ? 'te' : 'en' })}
               title="Switch Language"
             >
               {settings.language === 'en' ? 'తెలుగు' : 'EN'}
             </button>
             <button
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm topbar-icon-btn"
               onClick={() => updatePreferences({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
               aria-label="Toggle theme"
             >
               {settings.theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
             <button
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm topbar-icon-btn"
               onClick={() => {
                 setNotifOpen((o) => !o);
                 if (!notifOpen) loadNotifications();
@@ -217,15 +218,9 @@ export function UserLayout() {
 
             <Link
               to="/dashboard/account"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '6px 10px',
-                borderRadius: 999,
-                border: '1px solid var(--border)',
-                marginLeft: 4,
-              }}
+              className="topbar-profile-pill"
+              aria-label={user?.full_name?.trim() || 'User Account'}
+              title={user?.full_name?.trim() || 'User Account'}
             >
               <span
                 style={{
@@ -239,11 +234,12 @@ export function UserLayout() {
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  flexShrink: 0,
                 }}
               >
                 {(user?.full_name || 'User').charAt(0).toUpperCase()}
               </span>
-              <span style={{ fontSize: '0.86rem', fontWeight: 600, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span className="hide-xs topbar-profile-name">
                 {user?.full_name?.trim() ? user.full_name.trim().split(' ')[0] : 'User'}
               </span>
             </Link>

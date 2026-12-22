@@ -996,6 +996,7 @@ code {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow: hidden;
   transition: box-shadow 0.3s ease, border-color 0.3s ease, background-color 0.28s ease;
   will-change: transform;
 }
@@ -1306,14 +1307,15 @@ code {
 @media (max-width: 540px) {
   .folio-deck {
     max-width: 100%;
-    height: 286px;
+    height: 318px;
   }
   .folio-card-slot {
-    width: 236px;
-    height: 262px;
+    width: 244px;
+    height: 292px;
   }
   .folio-card-body {
-    padding: 15px;
+    padding: 14px 14px 12px;
+    gap: 6px;
   }
 }
 
@@ -1657,3 +1659,99 @@ code {
 .hide-collapsed { display: inline; }
 .sidebar.collapsed .hide-collapsed { display: none; }
 .sidebar.collapsed .nav-item { justify-content: center; padding: 11px; }
+
+/* AI Chat Mobile & Ultra-Narrow Viewport Responsiveness */
+.chat-history-toggle { display: none; }
+
+@media (max-width: 860px) {
+  .chat-history-toggle { display: inline-flex; }
+  .chat-sidebar-panel { display: none; max-height: 240px; }
+  .chat-sidebar-panel.mobile-visible { display: flex; }
+  .chat-layout { gap: 12px; min-height: 0; }
+  .chat-messages { min-height: 300px; max-height: 55vh; padding: 12px; }
+  .chat-bubble { max-width: 92%; }
+}
+
+@media (max-width: 540px) {
+  :root { --folio-spread: 30px; }
+  .folio-stage { padding: 20px 12px 18px; }
+  .folio-chapters { flex-wrap: wrap; justify-content: center; }
+  .page-header { gap: 10px; }
+  .table td, .table th { padding: 10px 10px; font-size: 0.82rem; }
+  .modal-card { padding: 20px 16px; }
+  .btn { min-height: 40px; }
+}
+
+/* Dashboard Topbar & Profile Pill */
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  flex-shrink: 0;
+}
+.topbar-plan-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.topbar-profile-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+.topbar-profile-name {
+  font-size: 0.86rem;
+  font-weight: 600;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .topbar { padding: 0 12px; gap: 6px; }
+  .topbar-left { gap: 6px; }
+  .topbar-right { gap: 2px; }
+  .topbar-icon-btn { padding: 6px 8px; min-height: 36px; font-size: 0.78rem; }
+  .topbar-profile-pill { padding: 4px; margin-left: 2px; border-color: transparent; }
+  .topbar-plan-badge { padding: 4px 8px; font-size: 0.72rem; }
+}
+
+@media (max-width: 390px) {
+  :root { --folio-spread: 22px; }
+  .folio-deck { height: 326px; }
+  .folio-card-slot { width: 228px; height: 300px; }
+  .folio-card-title { font-size: 1.12rem; }
+  .folio-card-desc { font-size: 0.74rem; line-height: 1.35; }
+  .folio-mini-preview { padding: 8px; gap: 5px; }
+  .folio-card-foot { padding-top: 6px; font-size: 0.66rem; }
+  .folio-wordmark { font-size: 1.85rem; }
+  .folio-chapter-btn { padding: 5px 10px; font-size: 0.74rem; }
+  .container { padding: 0 12px; }
+  .page-content { padding: 14px 12px; }
+  .card { padding: 16px; }
+}
+
+@media (max-width: 340px) {
+  :root { --folio-spread: 14px; }
+  .folio-deck { height: 332px; }
+  .folio-card-slot { width: 214px; height: 308px; }
+  .folio-card-body { padding: 12px 12px 10px; gap: 5px; }
+  .folio-tagline { gap: 6px; font-size: 0.76rem; }
+}
+
+/* Prevent horizontal overflow on flex/grid children everywhere */
+.grid-2 > *, .grid-3 > *, .grid-4 > *, .grid-auto > * { min-width: 0; }
+.chat-panel form .input { min-width: 0; }
+.table-wrap { -webkit-overflow-scrolling: touch; }

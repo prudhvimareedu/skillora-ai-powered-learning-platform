@@ -192,7 +192,6 @@ export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
               if (offset < -1) offset += FOLIO_PAGES.length;
 
               const isActive = idx === activeIndex;
-              const translateX = offset * 48;
               const translateY = isActive ? -4 : 14;
               const rotate = offset * 5;
               const rotateY = offset * -12;
@@ -209,7 +208,7 @@ export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
                   className={`folio-card-slot ${isActive ? 'is-front' : ''}`}
                   style={{
                     zIndex,
-                    transform: `translate3d(${translateX}px, ${translateY}px, 0) rotate(${rotate}deg) rotateY(${rotateY}deg) scale(${scale})`,
+                    transform: `translate3d(calc(${offset} * var(--folio-spread, 48px)), ${translateY}px, 0) rotate(${rotate}deg) rotateY(${rotateY}deg) scale(${scale})`,
                   }}
                 >
                   <div className={`folio-card-body folio-accent-${page.accent} folio-anim-${idx + 1} ${isActive ? 'is-front' : ''}`}>

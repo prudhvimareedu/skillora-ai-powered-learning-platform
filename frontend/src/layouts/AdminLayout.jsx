@@ -110,7 +110,7 @@ export function AdminLayout() {
 
       <div className="main-area">
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="topbar-left" style={{ minWidth: 0 }}>
             <button
               className="btn btn-ghost btn-sm mobile-menu-btn"
               onClick={() => setMobileOpen((o) => !o)}
@@ -118,12 +118,14 @@ export function AdminLayout() {
             >
               {mobileOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
-            <strong style={{ fontSize: '0.95rem' }}>Skillora SaaS Administration</strong>
+            <strong style={{ fontSize: '0.95rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Skillora <span className="hide-xs">SaaS </span>Admin<span className="hide-xs">istration</span>
+            </strong>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="topbar-right">
             <span className="badge badge-amber hide-xs">Simulated Revenue Mode</span>
             <button
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm topbar-icon-btn"
               onClick={() => updatePreferences({ theme: isDark ? 'light' : 'dark' }, true)}
               aria-label="Toggle theme"
               title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
