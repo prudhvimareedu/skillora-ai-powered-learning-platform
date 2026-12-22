@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import logging
@@ -11,6 +12,17 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+TRANSIENT_STATUS_CODES = {500, 502, 503, 504}
+
+
+def _candidate_models() -> List[str]:
+    primary = settings.GEMINI_MODEL.strip() or "gemini-3.5-flash-lite"
+    fallbacks = [m.strip() for m in settings.GEMINI_FALLBACK_MODELS.split(",") if m.strip()]
+    ordered = [primary]
+    for m in fallbacks:
+        if m not in ordered:
+            ordered.append(m)
+    return ordered
 
 
 class GeminiServiceError(Exception):
@@ -92,9 +104,6 @@ async def generate_content(
     response_mime_type: Optional[str] = None,
 ) -> Tuple[str, int]:
     api_key = _require_key()
-    model = settings.GEMINI_MODEL.strip() or "gemini-3.5-flash-lite"
-    url = f"{GEMINI_API_BASE}/{model}:generateContent"
-
     payload: Dict = {
         "contents": contents,
         "generationConfig": {
@@ -107,25 +116,52 @@ async def generate_content(
     if system_instruction:
         payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
 
-    try:
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            resp = await client.post(url, params={"key": api_key}, json=payload)
-    except httpx.TimeoutException as exc:
-        raise GeminiServiceError("Gemini API timed out. Please try again.", 504) from exc
-    except httpx.RequestError as exc:
-        logger.error("Gemini network error: %s", exc)
-        raise GeminiServiceError("Unable to reach the Gemini API service.", 502) from exc
+    last_error: Optional[GeminiServiceError] = None
+    models = _candidate_models()
 
-    if resp.status_code != 200:
-        logger.error("Gemini API error %s: %s", resp.status_code, resp.text[:500])
-        if resp.status_code in (401, 403):
-            raise GeminiServiceError("Gemini API authentication failed. Verify GEMINI_API_KEY.", 502)
-        if resp.status_code == 429:
-            raise GeminiServiceError("AI provider rate limit reached. Please retry shortly.", 429)
-        raise GeminiServiceError(f"Gemini API request failed (HTTP {resp.status_code}).", 502)
+    async with httpx.AsyncClient(timeout=90.0) as client:
+        for model_idx, model in enumerate(models):
+            url = f"{GEMINI_API_BASE}/{model}:generateContent"
+            attempts = 2 if model_idx == 0 else 1
+            for attempt in range(attempts):
+                try:
+                    resp = await client.post(url, params={"key": api_key}, json=payload)
+                except httpx.TimeoutException as exc:
+                    last_error = GeminiServiceError("Gemini API timed out. Please try again.", 504)
+                    if attempt + 1 < attempts:
+                        await asyncio.sleep(0.8)
+                        continue
+                    break
+                except httpx.RequestError as exc:
+                    logger.error("Gemini network error on %s: %s", model, exc)
+                    last_error = GeminiServiceError("Unable to reach the Gemini API service.", 502)
+                    break
 
-    data = resp.json()
-    return _extract_text_from_response(data), _extract_tokens(data)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    return _extract_text_from_response(data), _extract_tokens(data)
+
+                logger.warning("Gemini API %s on %s (attempt %d): %s", resp.status_code, model, attempt + 1, resp.text[:300])
+                if resp.status_code in (401, 403):
+                    raise GeminiServiceError("Gemini API authentication failed. Verify GEMINI_API_KEY.", 502)
+                if resp.status_code == 429:
+                    last_error = GeminiServiceError("AI provider rate limit reached. Please retry shortly.", 429)
+                    break
+                if resp.status_code in TRANSIENT_STATUS_CODES:
+                    last_error = GeminiServiceError(
+                        "Google Gemini is temporarily experiencing high demand (HTTP 503). Please try again in a few seconds.",
+                        503,
+                    )
+                    if attempt + 1 < attempts:
+                        await asyncio.sleep(0.8 * (attempt + 1))
+                        continue
+                    break
+                if resp.status_code == 404:
+                    last_error = GeminiServiceError(f"Gemini model '{model}' is unavailable.", 502)
+                    break
+                raise GeminiServiceError(f"Gemini API request failed (HTTP {resp.status_code}).", 502)
+
+    raise last_error or GeminiServiceError("Gemini API is temporarily unavailable. Please retry.", 503)
 
 
 async def stream_content(
@@ -134,11 +170,10 @@ async def stream_content(
     temperature: float = 0.7,
     max_output_tokens: int = 2048,
 ) -> AsyncGenerator[Tuple[str, int], None]:
-    """Yields (text_chunk, tokens_so_far) from Gemini's streamGenerateContent SSE endpoint."""
+    """Yields (text_chunk, tokens_so_far) from Gemini's streamGenerateContent SSE endpoint.
+    Automatically retries transient 503/500/502/504 errors before yielding any output.
+    """
     api_key = _require_key()
-    model = settings.GEMINI_MODEL.strip() or "gemini-3.5-flash-lite"
-    url = f"{GEMINI_API_BASE}/{model}:streamGenerateContent"
-
     payload: Dict = {
         "contents": contents,
         "generationConfig": {
@@ -149,48 +184,82 @@ async def stream_content(
     if system_instruction:
         payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
 
-    try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            async with client.stream(
-                "POST",
-                url,
-                params={"key": api_key, "alt": "sse"},
-                json=payload,
-            ) as resp:
-                if resp.status_code != 200:
-                    body = await resp.aread()
-                    logger.error("Gemini stream error %s: %s", resp.status_code, body[:400])
-                    if resp.status_code in (401, 403):
-                        raise GeminiServiceError("Gemini API authentication failed. Verify GEMINI_API_KEY.", 502)
-                    if resp.status_code == 429:
-                        raise GeminiServiceError("AI provider rate limit reached. Please retry shortly.", 429)
-                    raise GeminiServiceError(f"Gemini streaming failed (HTTP {resp.status_code}).", 502)
+    last_error: Optional[GeminiServiceError] = None
+    models = _candidate_models()
 
-                async for line in resp.aiter_lines():
-                    if not line or not line.startswith("data:"):
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        for model_idx, model in enumerate(models):
+            url = f"{GEMINI_API_BASE}/{model}:streamGenerateContent"
+            attempts = 2 if model_idx == 0 else 1
+            for attempt in range(attempts):
+                yielded_any = False
+                try:
+                    async with client.stream(
+                        "POST",
+                        url,
+                        params={"key": api_key, "alt": "sse"},
+                        json=payload,
+                    ) as resp:
+                        if resp.status_code != 200:
+                            body = await resp.aread()
+                            logger.warning("Gemini stream %s on %s (attempt %d): %s", resp.status_code, model, attempt + 1, body[:300])
+                            if resp.status_code in (401, 403):
+                                raise GeminiServiceError("Gemini API authentication failed. Verify GEMINI_API_KEY.", 502)
+                            if resp.status_code == 429:
+                                last_error = GeminiServiceError("AI provider rate limit reached. Please retry shortly.", 429)
+                                break
+                            if resp.status_code in TRANSIENT_STATUS_CODES:
+                                last_error = GeminiServiceError(
+                                    "Google Gemini is temporarily experiencing high demand (HTTP 503). Please try again in a few seconds.",
+                                    503,
+                                )
+                                if attempt + 1 < attempts:
+                                    await asyncio.sleep(0.8 * (attempt + 1))
+                                    continue
+                                break
+                            if resp.status_code == 404:
+                                last_error = GeminiServiceError(f"Gemini model '{model}' is unavailable.", 502)
+                                break
+                            raise GeminiServiceError(f"Gemini streaming failed (HTTP {resp.status_code}).", 502)
+
+                        async for line in resp.aiter_lines():
+                            if not line or not line.startswith("data:"):
+                                continue
+                            data_str = line[5:].strip()
+                            if not data_str or data_str == "[DONE]":
+                                continue
+                            try:
+                                chunk = json.loads(data_str)
+                            except json.JSONDecodeError:
+                                continue
+                            candidates = chunk.get("candidates") or []
+                            text_piece = ""
+                            if candidates:
+                                parts = (candidates[0].get("content") or {}).get("parts") or []
+                                text_piece = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+                            tokens = _extract_tokens(chunk)
+                            if text_piece or tokens:
+                                yielded_any = True
+                                yield text_piece, tokens
+                        return
+                except GeminiServiceError:
+                    raise
+                except httpx.TimeoutException:
+                    if yielded_any:
+                        raise GeminiServiceError("Gemini streaming response timed out.", 504)
+                    last_error = GeminiServiceError("Gemini streaming response timed out.", 504)
+                    if attempt + 1 < attempts:
+                        await asyncio.sleep(0.8)
                         continue
-                    data_str = line[5:].strip()
-                    if not data_str or data_str == "[DONE]":
-                        continue
-                    try:
-                        chunk = json.loads(data_str)
-                    except json.JSONDecodeError:
-                        continue
-                    candidates = chunk.get("candidates") or []
-                    text_piece = ""
-                    if candidates:
-                        parts = (candidates[0].get("content") or {}).get("parts") or []
-                        text_piece = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-                    tokens = _extract_tokens(chunk)
-                    if text_piece or tokens:
-                        yield text_piece, tokens
-    except GeminiServiceError:
-        raise
-    except httpx.TimeoutException as exc:
-        raise GeminiServiceError("Gemini streaming response timed out.", 504) from exc
-    except httpx.RequestError as exc:
-        logger.error("Gemini stream network error: %s", exc)
-        raise GeminiServiceError("Unable to reach the Gemini API service.", 502) from exc
+                    break
+                except httpx.RequestError as exc:
+                    if yielded_any:
+                        raise GeminiServiceError("Connection to Gemini API was interrupted.", 502) from exc
+                    logger.error("Gemini stream network error on %s: %s", model, exc)
+                    last_error = GeminiServiceError("Unable to reach the Gemini API service.", 502)
+                    break
+
+    raise last_error or GeminiServiceError("Google Gemini is temporarily unavailable. Please retry.", 503)
 
 
 async def analyze_resume(resume_text: str, job_description: str = "", detail_level: str = "standard") -> Tuple[dict, int]:

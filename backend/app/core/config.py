@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_FALLBACK_MODELS: str = "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-3.5-flash"
 
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 465
