@@ -123,7 +123,7 @@ npm run build
 
 ## External Credentials Required (Set via Environment Variables — Never Commit `.env`)
 
-1. **Google Gemini API**: `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-2.5-flash`).
+1. **Google Gemini API**: `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
 2. **Supabase PostgreSQL** (recommended for production): `DATABASE_URL=postgresql+psycopg2://...`
 3. **Gmail SMTP**: `SMTP_SENDER_EMAIL=prudhvimareedu89@gmail.com` and a 16-char Google **App Password** in `SMTP_APP_PASSWORD`.
 4. **Google OAuth 2.0**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`.

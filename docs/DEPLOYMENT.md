@@ -22,7 +22,7 @@ fly secrets set \
   DATABASE_URL="postgresql+psycopg2://..." \
   JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
   GEMINI_API_KEY="YOUR_GEMINI_KEY" \
-  GEMINI_MODEL="gemini-2.5-flash" \
+  GEMINI_MODEL="gemini-3.5-flash-lite" \
   ADMIN_BOOTSTRAP_EMAIL="your-admin@example.com" \
   ADMIN_BOOTSTRAP_PASSWORD="YOUR_STRONG_PASSWORD" \
   SMTP_SENDER_EMAIL="prudhvimareedu89@gmail.com" \

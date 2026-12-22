@@ -92,7 +92,7 @@ async def generate_content(
     response_mime_type: Optional[str] = None,
 ) -> Tuple[str, int]:
     api_key = _require_key()
-    model = settings.GEMINI_MODEL.strip() or "gemini-2.5-flash"
+    model = settings.GEMINI_MODEL.strip() or "gemini-3.5-flash-lite"
     url = f"{GEMINI_API_BASE}/{model}:generateContent"
 
     payload: Dict = {
@@ -136,7 +136,7 @@ async def stream_content(
 ) -> AsyncGenerator[Tuple[str, int], None]:
     """Yields (text_chunk, tokens_so_far) from Gemini's streamGenerateContent SSE endpoint."""
     api_key = _require_key()
-    model = settings.GEMINI_MODEL.strip() or "gemini-2.5-flash"
+    model = settings.GEMINI_MODEL.strip() or "gemini-3.5-flash-lite"
     url = f"{GEMINI_API_BASE}/{model}:streamGenerateContent"
 
     payload: Dict = {

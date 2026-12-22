@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     ADMIN_BOOTSTRAP_PASSWORD: str = ""
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 465
