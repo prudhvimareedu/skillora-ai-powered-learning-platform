@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Lock, Mail, Shield, User } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Lock, Mail, Moon, Shield, Sun, User } from 'lucide-react';
 import { Logo } from '../../components/Logo';
+import { PasswordInput } from '../../components/PasswordInput';
 import { useApp } from '../../contexts/AppContext';
 import { api, getErrorMessage } from '../../services/api';
 
 function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
+  const { settings, updatePreferences } = useApp();
+  const isDark = settings.theme === 'dark';
+
   return (
     <div
       className="hero-bg"
@@ -18,14 +22,25 @@ function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
         padding: 24,
       }}
     >
-      <div style={{ width: '100%', maxWidth: 440 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
+      <div className="anim-slide-up" style={{ width: '100%', maxWidth: 460 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22, gap: 10 }}>
           <Link to="/">
             <Logo size={36} showTagline />
           </Link>
-          <Link to={backTo} className="btn btn-ghost btn-sm">
-            <ArrowLeft size={15} /> Back
-          </Link>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => updatePreferences({ theme: isDark ? 'light' : 'dark' }, false)}
+              aria-label="Toggle theme"
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {isDark ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <Link to={backTo} className="btn btn-ghost btn-sm">
+              <ArrowLeft size={15} /> Back
+            </Link>
+          </div>
         </div>
         <div className="glass-card" style={{ padding: 30 }}>
           {badge && (
@@ -34,7 +49,7 @@ function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
             </div>
           )}
           <h1 style={{ fontSize: '1.55rem', fontWeight: 800, marginBottom: 6 }}>{title}</h1>
-          <p className="muted" style={{ fontSize: '0.92rem', marginTop: 0, marginBottom: 22 }}>{subtitle}</p>
+          <p className="muted" style={{ fontSize: '0.92rem', marginTop: 0, marginBottom: 20 }}>{subtitle}</p>
           {children}
         </div>
       </div>
@@ -79,11 +94,11 @@ export function RegisterPage() {
         <div className="form-group">
           <label className="form-label">Full Name</label>
           <div style={{ position: 'relative' }}>
-            <User size={16} style={{ position: 'absolute', left: 12, top: 13, color: 'var(--text-muted)' }} />
+            <User size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               className="input"
               style={{ paddingLeft: 38 }}
-              placeholder="e.g. Prudhvi Mareedu"
+              placeholder="Enter your full name"
               required
               value={form.full_name}
               onChange={(e) => setForm({ ...form, full_name: e.target.value })}
@@ -93,7 +108,7 @@ export function RegisterPage() {
         <div className="form-group">
           <label className="form-label">Email Address</label>
           <div style={{ position: 'relative' }}>
-            <Mail size={16} style={{ position: 'absolute', left: 12, top: 13, color: 'var(--text-muted)' }} />
+            <Mail size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               className="input"
               style={{ paddingLeft: 38 }}
@@ -107,18 +122,15 @@ export function RegisterPage() {
         </div>
         <div className="form-group">
           <label className="form-label">Password (min 6 characters)</label>
-          <div style={{ position: 'relative' }}>
-            <Lock size={16} style={{ position: 'absolute', left: 12, top: 13, color: 'var(--text-muted)' }} />
-            <input
-              className="input"
-              style={{ paddingLeft: 38 }}
-              type="password"
-              minLength={6}
-              required
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-          </div>
+          <PasswordInput
+            leftIcon={<Lock size={16} />}
+            placeholder="Create a password"
+            minLength={6}
+            required
+            autoComplete="new-password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+          />
         </div>
         <button className="btn btn-primary btn-block btn-lg" disabled={loading}>
           {loading ? 'Creating account...' : 'Create Account'}
@@ -131,22 +143,47 @@ export function RegisterPage() {
   );
 }
 
+/**
+ * Single Unified Entry Point for BOTH User and Administrator sign-in.
+ */
 export function LoginPage() {
   const { setAuthSession, showToast } = useApp();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialRole = searchParams.get('role') === 'admin' ? 'admin' : 'user';
+
+  const [role, setRole] = useState(initialRole);
   const [form, setForm] = useState({ email: '', password: '', remember_me: false });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const paramRole = searchParams.get('role') === 'admin' ? 'admin' : 'user';
+    setRole(paramRole);
+    setError('');
+  }, [searchParams]);
+
+  const switchRole = (nextRole) => {
+    setRole(nextRole);
+    setError('');
+    setSearchParams(nextRole === 'admin' ? { role: 'admin' } : {});
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const res = await api.post('/api/auth/login', form);
+      const endpoint = role === 'admin' ? '/api/auth/admin/login' : '/api/auth/login';
+      const res = await api.post(endpoint, form);
       setAuthSession(res.data, form.remember_me);
-      showToast(`Welcome back, ${res.data.user.full_name}!`, 'success');
-      navigate('/dashboard');
+      if (role === 'admin') {
+        showToast('Administrator authenticated.', 'success');
+        navigate('/admin');
+      } else {
+        showToast(`Welcome back, ${res.data.user.full_name || 'User'}!`, 'success');
+        navigate('/dashboard');
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -167,34 +204,72 @@ export function LoginPage() {
     }
   };
 
+  const isAdmin = role === 'admin';
+
   return (
     <AuthShell
-      title="Welcome back"
-      subtitle="Sign in to access your Skillora learning dashboard."
+      title={isAdmin ? 'Administrator Sign In' : 'Welcome back'}
+      subtitle={
+        isAdmin
+          ? 'Sign in with your authorized Skillora administrator account.'
+          : 'Sign in to access your Skillora learning dashboard.'
+      }
+      badge={isAdmin ? <><Shield size={12} /> RESTRICTED ADMIN ACCESS</> : null}
     >
+      {/* Unified Role Selector */}
+      <div className="role-tabs" role="tablist" aria-label="Select login type">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!isAdmin}
+          className={`role-tab ${!isAdmin ? 'active' : ''}`}
+          onClick={() => switchRole('user')}
+        >
+          <User size={16} /> Continue as User
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isAdmin}
+          className={`role-tab ${isAdmin ? 'active' : ''}`}
+          onClick={() => switchRole('admin')}
+        >
+          <Shield size={16} /> Continue as Admin
+        </button>
+      </div>
+
       {error && <div className="alert alert-danger">{error}</div>}
+
       <form onSubmit={handleSubmit}>
         <div className="form-group">
-          <label className="form-label">Email Address</label>
-          <input
-            className="input"
-            type="email"
-            required
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-          />
+          <label className="form-label">{isAdmin ? 'Admin Email' : 'Email Address'}</label>
+          <div style={{ position: 'relative' }}>
+            <Mail size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+            <input
+              className="input"
+              style={{ paddingLeft: 38 }}
+              type="email"
+              placeholder={isAdmin ? 'admin@example.com' : 'you@example.com'}
+              required
+              autoComplete="email"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+            />
+          </div>
         </div>
         <div className="form-group">
           <label className="form-label">Password</label>
-          <input
-            className="input"
-            type="password"
+          <PasswordInput
+            leftIcon={<Lock size={16} />}
+            placeholder="Enter your password"
             required
+            autoComplete="current-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, fontSize: '0.88rem' }}>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, fontSize: '0.88rem', gap: 10, flexWrap: 'wrap' }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
             <input
               type="checkbox"
@@ -203,88 +278,35 @@ export function LoginPage() {
             />
             Remember Me
           </label>
-          <Link to="/forgot-password" className="gradient-text" style={{ fontWeight: 600 }}>
-            Forgot Password?
-          </Link>
+          {!isAdmin && (
+            <Link to="/forgot-password" className="gradient-text" style={{ fontWeight: 600 }}>
+              Forgot Password?
+            </Link>
+          )}
         </div>
+
         <button className="btn btn-primary btn-block btn-lg" disabled={loading}>
-          {loading ? 'Signing in...' : 'Login'}
+          {loading
+            ? isAdmin
+              ? 'Authenticating...'
+              : 'Signing in...'
+            : isAdmin
+            ? 'Sign In to Admin Console'
+            : 'Login'}
         </button>
       </form>
 
-      <div style={{ textAlign: 'center', margin: '16px 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>OR</div>
-      <button className="btn btn-secondary btn-block" onClick={handleGoogleLogin}>
-        Continue with Google
-      </button>
-
-      <p className="subtle" style={{ textAlign: 'center', marginTop: 18, marginBottom: 0 }}>
-        New to Skillora? <Link to="/register" className="gradient-text" style={{ fontWeight: 600 }}>Create an account</Link>
-      </p>
-      <p className="subtle" style={{ textAlign: 'center', marginTop: 8, marginBottom: 0, fontSize: '0.78rem' }}>
-        <Link to="/admin/login">Administrator Login</Link>
-      </p>
-    </AuthShell>
-  );
-}
-
-export function AdminLoginPage() {
-  const { setAuthSession, showToast } = useApp();
-  const navigate = useNavigate();
-  const [form, setForm] = useState({ email: '', password: '', remember_me: false });
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      const res = await api.post('/api/auth/admin/login', form);
-      setAuthSession(res.data, form.remember_me);
-      showToast('Administrator authenticated.', 'success');
-      navigate('/admin');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <AuthShell
-      title="Administrator Sign In"
-      subtitle="Protected portal for authorized Skillora platform administrators."
-      badge={<><Shield size={12} /> RESTRICTED ACCESS</>}
-    >
-      {error && <div className="alert alert-danger">{error}</div>}
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label className="form-label">Admin Email</label>
-          <input
-            className="input"
-            type="email"
-            required
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-          />
-        </div>
-        <div className="form-group">
-          <label className="form-label">Password</label>
-          <input
-            className="input"
-            type="password"
-            required
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-          />
-        </div>
-        <button className="btn btn-primary btn-block btn-lg" disabled={loading}>
-          {loading ? 'Authenticating...' : 'Sign In to Admin Console'}
-        </button>
-      </form>
-      <p className="subtle" style={{ textAlign: 'center', marginTop: 16, marginBottom: 0 }}>
-        Standard user? <Link to="/login" className="gradient-text">User Login</Link>
-      </p>
+      {!isAdmin && (
+        <>
+          <div style={{ textAlign: 'center', margin: '16px 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>OR</div>
+          <button type="button" className="btn btn-secondary btn-block" onClick={handleGoogleLogin}>
+            Continue with Google
+          </button>
+          <p className="subtle" style={{ textAlign: 'center', marginTop: 18, marginBottom: 0 }}>
+            New to Skillora? <Link to="/register" className="gradient-text" style={{ fontWeight: 600 }}>Create an account</Link>
+          </p>
+        </>
+      )}
     </AuthShell>
   );
 }
@@ -325,7 +347,7 @@ export function ForgotPasswordPage() {
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label className="form-label">Email Address</label>
-            <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className="input" type="email" placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <button className="btn btn-primary btn-block" disabled={loading}>
             {loading ? 'Sending...' : 'Send Reset Link'}
@@ -374,22 +396,24 @@ export function ResetPasswordPage() {
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label className="form-label">New Password</label>
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
+              leftIcon={<Lock size={16} />}
+              placeholder="New password (min 6 characters)"
               minLength={6}
               required
+              autoComplete="new-password"
               value={form.new_password}
               onChange={(e) => setForm({ ...form, new_password: e.target.value })}
             />
           </div>
           <div className="form-group">
             <label className="form-label">Confirm Password</label>
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
+              leftIcon={<Lock size={16} />}
+              placeholder="Confirm new password"
               minLength={6}
               required
+              autoComplete="new-password"
               value={form.confirm_password}
               onChange={(e) => setForm({ ...form, confirm_password: e.target.value })}
             />

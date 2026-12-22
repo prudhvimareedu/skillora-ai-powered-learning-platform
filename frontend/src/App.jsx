@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider } from './contexts/AppContext';
 import { ProtectedAdminRoute, ProtectedUserRoute } from './components/ProtectedRoute';
 import { UserLayout } from './layouts/UserLayout';
@@ -7,7 +7,6 @@ import { AdminLayout } from './layouts/AdminLayout';
 import { LandingPage } from './pages/LandingPage';
 import { LegalPage } from './pages/LegalPage';
 import {
-  AdminLoginPage,
   ForgotPasswordPage,
   GoogleCallbackPage,
   LoginPage,
@@ -65,7 +64,7 @@ export default function App() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
           <Route path="/verify-email" element={<VerifyEmailChangePage />} />
-          <Route path="/admin/login" element={<AdminLoginPage />} />
+          <Route path="/admin/login" element={<Navigate to="/login?role=admin" replace />} />
           <Route path="/help-centre" element={<LegalPage type="help" />} />
           <Route path="/privacy" element={<LegalPage type="privacy" />} />
           <Route path="/terms" element={<LegalPage type="terms" />} />

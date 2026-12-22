@@ -395,7 +395,7 @@ class UserSettings(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
-    theme = Column(String(16), nullable=False, default="dark")  # dark, light
+    theme = Column(String(16), nullable=False, default="light")  # light, dark
     language = Column(String(8), nullable=False, default="en")  # en, te
     notifications_enabled = Column(Boolean, nullable=False, default=True)
     in_app_notifications = Column(Boolean, nullable=False, default=True)

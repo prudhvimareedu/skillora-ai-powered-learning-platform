@@ -241,10 +241,10 @@ export function UserLayout() {
                   justifyContent: 'center',
                 }}
               >
-                {(user?.full_name || 'U').charAt(0).toUpperCase()}
+                {(user?.full_name || 'User').charAt(0).toUpperCase()}
               </span>
               <span style={{ fontSize: '0.86rem', fontWeight: 600, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {user?.full_name?.split(' ')[0]}
+                {user?.full_name?.trim() ? user.full_name.trim().split(' ')[0] : 'User'}
               </span>
             </Link>
           </div>

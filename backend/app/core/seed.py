@@ -169,6 +169,6 @@ def seed_database(db: Session) -> None:
             db.add(admin_user)
             db.flush()
             db.add(UserProfile(user_id=admin_user.id, onboarding_completed=True, job_title="Platform Administrator"))
-            db.add(UserSettings(user_id=admin_user.id, theme="dark", language="en"))
+            db.add(UserSettings(user_id=admin_user.id, theme="light", language="en"))
 
     db.commit()

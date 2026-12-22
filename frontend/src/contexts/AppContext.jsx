@@ -5,8 +5,8 @@ import { translations } from '../i18n/translations';
 const AppContext = createContext(null);
 
 const DEFAULT_SETTINGS = {
-  theme: localStorage.getItem('skillora_theme') || 'dark',
-  language: localStorage.getItem('skillora_lang') || 'en',
+  theme: localStorage.getItem('skillora_theme') === 'dark' ? 'dark' : 'light',
+  language: localStorage.getItem('skillora_lang') === 'te' ? 'te' : 'en',
   notifications_enabled: true,
   in_app_notifications: true,
   email_notifications: true,
@@ -38,12 +38,13 @@ export function AppProvider({ children }) {
 
   const applyDomPreferences = useCallback((s) => {
     const root = document.documentElement;
-    root.setAttribute('data-theme', s.theme || 'dark');
+    const theme = s.theme === 'dark' ? 'dark' : 'light';
+    root.setAttribute('data-theme', theme);
     root.setAttribute('data-font-size', s.font_size || 'medium');
     root.setAttribute('data-contrast', s.high_contrast ? 'high' : 'normal');
     root.setAttribute('data-reduced-motion', s.reduced_motion ? 'true' : 'false');
     root.setAttribute('lang', s.language || 'en');
-    localStorage.setItem('skillora_theme', s.theme || 'dark');
+    localStorage.setItem('skillora_theme', theme);
     localStorage.setItem('skillora_lang', s.language || 'en');
   }, []);
 

@@ -12,6 +12,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { PasswordInput } from '../../components/PasswordInput';
 import { api, API_BASE_URL, getErrorMessage, tokenStorage } from '../../services/api';
 
 export function AdminUsersPage() {
@@ -203,7 +204,7 @@ export function AdminUsersPage() {
               </div>
               <div className="form-group">
                 <label className="form-label">Temporary Password</label>
-                <input className="input" type="password" minLength={6} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                <PasswordInput placeholder="Min 6 characters" minLength={6} required autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
               </div>
               <div className="form-group">
                 <label className="form-label">Initial Plan (Manual Assignment — No Payment Record)</label>

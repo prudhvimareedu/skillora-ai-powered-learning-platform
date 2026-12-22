@@ -146,7 +146,7 @@ def _serialize_user(db: Session, user: User) -> dict:
             "onboarding_completed": profile.onboarding_completed if profile else False,
         },
         "settings": {
-            "theme": user_settings.theme if user_settings else "dark",
+            "theme": user_settings.theme if user_settings else "light",
             "language": user_settings.language if user_settings else "en",
             "notifications_enabled": user_settings.notifications_enabled if user_settings else True,
             "in_app_notifications": user_settings.in_app_notifications if user_settings else True,
@@ -249,7 +249,7 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
     db.flush()
 
     db.add(UserProfile(user_id=user.id, onboarding_completed=False))
-    db.add(UserSettings(user_id=user.id, theme="dark", language="en"))
+    db.add(UserSettings(user_id=user.id, theme="light", language="en"))
     assign_free_subscription(db, user.id, event_type="initial_free", notes="Assigned on registration")
     db.add(
         UserNotification(
@@ -563,7 +563,7 @@ async def google_oauth_callback(
             db.add(user)
             db.flush()
             db.add(UserProfile(user_id=user.id, avatar_url=avatar_url, onboarding_completed=False))
-            db.add(UserSettings(user_id=user.id, theme="dark", language="en"))
+            db.add(UserSettings(user_id=user.id, theme="light", language="en"))
             assign_free_subscription(db, user.id, event_type="initial_free", notes="Assigned on Google registration")
             db.commit()
             db.refresh(user)

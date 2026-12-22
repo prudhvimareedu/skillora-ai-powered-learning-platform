@@ -27,6 +27,7 @@ import {
   YAxis,
 } from 'recharts';
 import { api, getErrorMessage } from '../../services/api';
+import { CountUp } from '../../components/CountUp';
 
 const COLORS = ['#6366f1', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b'];
 
@@ -79,35 +80,35 @@ export function AdminOverview() {
             <span className="subtle">Total Users</span>
             <Users size={18} color="#818cf8" />
           </div>
-          <div className="stat-value">{c.total_users}</div>
+          <div className="stat-value"><CountUp value={c.total_users} /></div>
         </div>
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">Active Users</span>
             <UserCheck size={18} color="#34d399" />
           </div>
-          <div className="stat-value">{c.active_users}</div>
+          <div className="stat-value"><CountUp value={c.active_users} /></div>
         </div>
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">Free Users</span>
             <Activity size={18} color="#94a3b8" />
           </div>
-          <div className="stat-value">{c.free_users}</div>
+          <div className="stat-value"><CountUp value={c.free_users} /></div>
         </div>
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">Paid Subscribers</span>
             <CreditCard size={18} color="#a78bfa" />
           </div>
-          <div className="stat-value">{c.paid_subscribers}</div>
+          <div className="stat-value"><CountUp value={c.paid_subscribers} /></div>
         </div>
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">Total Simulated Revenue</span>
             <IndianRupee size={18} color="#fbbf24" />
           </div>
-          <div className="stat-value">₹{Number(c.total_simulated_revenue).toFixed(2)}</div>
+          <div className="stat-value"><CountUp value={c.total_simulated_revenue} decimals={2} prefix="₹" /></div>
           <span className="badge badge-amber" style={{ alignSelf: 'flex-start' }}>Simulated</span>
         </div>
         <div className="card stat-card">
@@ -115,7 +116,7 @@ export function AdminOverview() {
             <span className="subtle">AI Requests</span>
             <Sparkles size={18} color="#38bdf8" />
           </div>
-          <div className="stat-value">{c.total_ai_requests}</div>
+          <div className="stat-value"><CountUp value={c.total_ai_requests} /></div>
           <span className="subtle">Top tool: {data.most_used_tool?.name || 'N/A'}</span>
         </div>
       </div>
@@ -127,9 +128,9 @@ export function AdminOverview() {
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
               <LineChart data={data.charts.registration_growth}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                <XAxis dataKey="label" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="label" stroke="var(--chart-tick)" fontSize={12} />
+                <YAxis stroke="var(--chart-tick)" fontSize={12} allowDecimals={false} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Line type="monotone" dataKey="users" stroke="#6366f1" strokeWidth={2.5} dot={{ r: 3 }} />
               </LineChart>
@@ -142,9 +143,9 @@ export function AdminOverview() {
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
               <AreaChart data={data.charts.revenue_growth}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                <XAxis dataKey="label" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="label" stroke="var(--chart-tick)" fontSize={12} />
+                <YAxis stroke="var(--chart-tick)" fontSize={12} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Area type="monotone" dataKey="revenue" stroke="#10b981" fill="rgba(16,185,129,0.22)" strokeWidth={2} />
               </AreaChart>
@@ -173,9 +174,9 @@ export function AdminOverview() {
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
               <BarChart data={data.charts.ai_usage}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="name" stroke="var(--chart-tick)" fontSize={12} />
+                <YAxis stroke="var(--chart-tick)" fontSize={12} allowDecimals={false} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Bar dataKey="count" fill="#3b82f6" radius={[6, 6, 0, 0]} />
               </BarChart>

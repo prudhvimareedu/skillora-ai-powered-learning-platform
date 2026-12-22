@@ -8,12 +8,16 @@ import {
   FileSearch,
   FileText,
   Globe,
+  Menu,
   MessageSquareCode,
   Moon,
+  Shield,
   ShieldCheck,
   Sparkles,
   Sun,
   TrendingUp,
+  User,
+  X,
   Zap,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
@@ -38,8 +42,8 @@ const FAQS = [
     a: 'No. Administrator APIs strictly hide your private chat conversations, uploaded resumes, summaries, and interview answers. Admins only view aggregate usage counts.',
   },
   {
-    q: 'Can I switch between dark and light themes or languages?',
-    a: 'Yes! Skillora supports both Dark and Light themes as well as English and Telugu interfaces, saved persistently to your account settings.',
+    q: 'Can I switch between light and dark themes or languages?',
+    a: 'Yes! Skillora opens in crisp Light Mode by default and supports Dark Mode plus English and Telugu interfaces, saved persistently to your account settings.',
   },
 ];
 
@@ -47,12 +51,15 @@ export function LandingPage() {
   const { user, settings, updatePreferences, platformConfig, showToast, t } = useApp();
   const [plans, setPlans] = useState([]);
   const [openFaq, setOpenFaq] = useState(0);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [contact, setContact] = useState({ name: '', email: '', subject: '', message: '' });
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
     api.get('/api/subscriptions/plans').then((res) => setPlans(res.data.plans || [])).catch(() => {});
   }, []);
+
+  const closeMobile = () => setMobileMenuOpen(false);
 
   const handleContact = async (e) => {
     e.preventDefault();
@@ -69,60 +76,58 @@ export function LandingPage() {
   };
 
   const tools = [
-    { icon: MessageSquareCode, title: t('toolChatTitle'), desc: t('toolChatDesc'), color: '#8b5cf6' },
-    { icon: FileSearch, title: t('toolResumeTitle'), desc: t('toolResumeDesc'), color: '#3b82f6' },
-    { icon: FileText, title: t('toolSummarizerTitle'), desc: t('toolSummarizerDesc'), color: '#06b6d4' },
-    { icon: BrainCircuit, title: t('toolInterviewTitle'), desc: t('toolInterviewDesc'), color: '#10b981' },
+    { icon: MessageSquareCode, title: t('toolChatTitle'), desc: t('toolChatDesc'), color: '#7c3aed' },
+    { icon: FileSearch, title: t('toolResumeTitle'), desc: t('toolResumeDesc'), color: '#2563eb' },
+    { icon: FileText, title: t('toolSummarizerTitle'), desc: t('toolSummarizerDesc'), color: '#0891b2' },
+    { icon: BrainCircuit, title: t('toolInterviewTitle'), desc: t('toolInterviewDesc'), color: '#059669' },
   ];
 
   const features = [
     { icon: Sparkles, title: 'Real Gemini Intelligence', desc: 'Streaming responses, multimodal file & image support, and structured JSON reports.' },
     { icon: ShieldCheck, title: 'Privacy-First Architecture', desc: 'Private chats, resumes, and interview transcripts are strictly locked to your account.' },
     { icon: TrendingUp, title: 'Actionable Analytics', desc: 'Track active learning time, daily streaks, tool usage, and remaining plan quotas.' },
-    { icon: Globe, title: 'Dark/Light & Bilingual', desc: 'Full dark and light themes plus seamless English and Telugu interface support.' },
+    { icon: Globe, title: 'Light/Dark & Bilingual', desc: 'Light theme by default, optional dark mode, plus seamless English and Telugu UI.' },
   ];
+
+  const isDark = settings.theme === 'dark';
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       {/* Top Navbar */}
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 40,
-          background: 'var(--bg-card)',
-          backdropFilter: 'blur(16px)',
-          borderBottom: '1px solid var(--border)',
-        }}
-      >
+      <header className="landing-header">
         <div
           className="container"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 72, gap: 16 }}
         >
-          <Link to="/">
+          <Link to="/" onClick={closeMobile}>
             <Logo size={36} showTagline />
           </Link>
 
-          <nav style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
-            <a href="#features" className="muted" style={{ fontSize: '0.9rem', fontWeight: 500 }}>Features</a>
-            <a href="#tools" className="muted" style={{ fontSize: '0.9rem', fontWeight: 500 }}>AI Tools</a>
-            <a href="#pricing" className="muted" style={{ fontSize: '0.9rem', fontWeight: 500 }}>Pricing</a>
-            <a href="#faq" className="muted" style={{ fontSize: '0.9rem', fontWeight: 500 }}>FAQ</a>
+          <nav className="landing-nav-desktop" aria-label="Primary">
+            <a href="#features">Features</a>
+            <a href="#tools">AI Tools</a>
+            <a href="#pricing">Pricing</a>
+            <a href="#about">About</a>
+            <a href="#faq">FAQ</a>
+            <a href="#contact">Contact</a>
           </nav>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="landing-actions-desktop">
             <button
+              type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => updatePreferences({ language: settings.language === 'en' ? 'te' : 'en' }, false)}
             >
               {settings.language === 'en' ? 'తెలుగు' : 'EN'}
             </button>
             <button
+              type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => updatePreferences({ theme: settings.theme === 'dark' ? 'light' : 'dark' }, false)}
+              onClick={() => updatePreferences({ theme: isDark ? 'light' : 'dark' }, false)}
               aria-label="Toggle theme"
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
-              {settings.theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              {isDark ? <Sun size={18} /> : <Moon size={18} />}
             </button>
             {user ? (
               <Link to={user.role === 'admin' ? '/admin' : '/dashboard'} className="btn btn-primary btn-sm">
@@ -130,25 +135,91 @@ export function LandingPage() {
               </Link>
             ) : (
               <>
-                <Link to="/login" className="btn btn-secondary btn-sm">{t('login')}</Link>
-                <Link to="/register" className="btn btn-primary btn-sm">{t('getStarted')}</Link>
+                <Link to="/login" className="btn btn-secondary btn-sm">
+                  {t('login')}
+                </Link>
+                <Link to="/register" className="btn btn-primary btn-sm">
+                  {t('getStarted')}
+                </Link>
               </>
             )}
           </div>
+
+          <div className="landing-mobile-controls">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => updatePreferences({ theme: isDark ? 'light' : 'dark' }, false)}
+              aria-label="Toggle theme"
+            >
+              {isDark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setMobileMenuOpen((o) => !o)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
+            </button>
+          </div>
         </div>
+
+        {/* Responsive Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="landing-mobile-drawer">
+            <a href="#features" className="landing-mobile-link" onClick={closeMobile}>Features</a>
+            <a href="#tools" className="landing-mobile-link" onClick={closeMobile}>AI Tools</a>
+            <a href="#pricing" className="landing-mobile-link" onClick={closeMobile}>Pricing</a>
+            <a href="#about" className="landing-mobile-link" onClick={closeMobile}>About</a>
+            <a href="#faq" className="landing-mobile-link" onClick={closeMobile}>FAQ</a>
+            <a href="#contact" className="landing-mobile-link" onClick={closeMobile}>Contact</a>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ justifyContent: 'flex-start' }}
+              onClick={() => {
+                updatePreferences({ language: settings.language === 'en' ? 'te' : 'en' }, false);
+                closeMobile();
+              }}
+            >
+              <Globe size={15} /> {settings.language === 'en' ? 'Switch to తెలుగు' : 'Switch to English'}
+            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+              {user ? (
+                <Link to={user.role === 'admin' ? '/admin' : '/dashboard'} className="btn btn-primary btn-block" onClick={closeMobile}>
+                  Go to Dashboard <ArrowRight size={15} />
+                </Link>
+              ) : (
+                <>
+                  <Link to="/login" className="btn btn-primary btn-block" onClick={closeMobile}>
+                    <User size={16} /> Continue as User
+                  </Link>
+                  <Link to="/login?role=admin" className="btn btn-secondary btn-block" onClick={closeMobile}>
+                    <Shield size={16} /> Continue as Admin
+                  </Link>
+                  <Link to="/register" className="btn btn-ghost btn-block" onClick={closeMobile}>
+                    Create Free Account
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* A. Hero Section */}
-      <section className="hero-bg" style={{ padding: '86px 0 90px' }}>
+      {/* A. Hero Section (Unified Entry Experience) */}
+      <section className="hero-bg" style={{ padding: '78px 0 84px' }}>
         <div className="container">
           <div className="grid-2" style={{ alignItems: 'center', gap: 48 }}>
-            <div>
+            <div className="anim-slide-up">
               <div className="badge badge-purple" style={{ marginBottom: 18, padding: '6px 14px', fontSize: '0.8rem' }}>
                 <Zap size={13} /> {t('tagline')}
               </div>
               <h1
                 style={{
-                  fontSize: 'clamp(2.35rem, 4.8vw, 3.65rem)',
+                  fontSize: 'clamp(2.25rem, 4.8vw, 3.65rem)',
                   fontWeight: 800,
                   marginBottom: 20,
                   letterSpacing: '-0.03em',
@@ -156,40 +227,48 @@ export function LandingPage() {
               >
                 <span className="gradient-text">{t('heroHeading')}</span>
               </h1>
-              <p className="muted" style={{ fontSize: '1.1rem', maxWidth: 560, marginBottom: 32, lineHeight: 1.68 }}>
+              <p className="muted" style={{ fontSize: '1.08rem', maxWidth: 560, marginBottom: 28, lineHeight: 1.68 }}>
                 {t('heroSubtitle')}
               </p>
-              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-                <Link to="/register" className="btn btn-primary btn-lg">
-                  {t('getStarted')} <ArrowRight size={18} />
+
+              {/* Unified Common Entry Options: User vs Admin */}
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+                <Link to="/login" className="btn btn-primary btn-lg">
+                  <User size={18} /> Continue as User
                 </Link>
-                <Link to="/login" className="btn btn-secondary btn-lg">
-                  {t('login')}
+                <Link to="/login?role=admin" className="btn btn-secondary btn-lg">
+                  <Shield size={18} /> Continue as Admin
                 </Link>
               </div>
-              <div style={{ display: 'flex', gap: 28, marginTop: 32, flexWrap: 'wrap' }}>
+              <div style={{ marginBottom: 28 }}>
+                <Link to="/register" className="gradient-text" style={{ fontWeight: 600, fontSize: '0.94rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  New to Skillora? Create a free account <ArrowRight size={15} />
+                </Link>
+              </div>
+
+              <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap' }}>
                 <div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>4 AI Tools</div>
+                  <div style={{ fontSize: '1.3rem', fontWeight: 800 }}>4 AI Tools</div>
                   <div className="subtle">Chat, Resume, Summary, Interview</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>Free Start</div>
+                  <div style={{ fontSize: '1.3rem', fontWeight: 800 }}>Free Start</div>
                   <div className="subtle">Instant activation on signup</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>EN / తెలుగు</div>
+                  <div style={{ fontSize: '1.3rem', fontWeight: 800 }}>EN / తెలుగు</div>
                   <div className="subtle">Bilingual & Dual Theme</div>
                 </div>
               </div>
             </div>
 
             {/* AI-Themed Graphic Preview */}
-            <div className="glass-card" style={{ padding: 28, position: 'relative' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+            <div className="glass-card anim-slide-up delay-1 anim-float" style={{ padding: 26, position: 'relative' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
                 <span className="badge badge-blue">Skillora AI Workspace</span>
-                <span className="badge badge-green">Gemini Live</span>
+                <span className="badge badge-green">Gemini Powered</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {tools.map((tool) => {
                   const Icon = tool.icon;
                   return (
@@ -199,10 +278,11 @@ export function LandingPage() {
                         display: 'flex',
                         alignItems: 'center',
                         gap: 14,
-                        padding: 14,
+                        padding: 13,
                         borderRadius: 14,
                         background: 'var(--bg-input)',
                         border: '1px solid var(--border)',
+                        transition: 'transform 0.2s ease, border-color 0.2s ease',
                       }}
                     >
                       <div
@@ -213,7 +293,7 @@ export function LandingPage() {
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          background: `${tool.color}22`,
+                          background: `${tool.color}18`,
                           color: tool.color,
                           flexShrink: 0,
                         }}
@@ -221,7 +301,7 @@ export function LandingPage() {
                         <Icon size={22} />
                       </div>
                       <div>
-                        <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{tool.title}</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>{tool.title}</div>
                         <div className="subtle" style={{ fontSize: '0.8rem' }}>{tool.desc.slice(0, 62)}...</div>
                       </div>
                     </div>
@@ -285,7 +365,7 @@ export function LandingPage() {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        background: `${tool.color}22`,
+                        background: `${tool.color}18`,
                         color: tool.color,
                       }}
                     >
@@ -324,7 +404,7 @@ export function LandingPage() {
                   display: 'flex',
                   flexDirection: 'column',
                   borderColor: p.is_recommended ? '#7c3aed' : undefined,
-                  boxShadow: p.is_recommended ? '0 0 0 1px rgba(124,58,237,0.45), var(--shadow)' : undefined,
+                  boxShadow: p.is_recommended ? '0 0 0 1px rgba(124,58,237,0.42), var(--shadow)' : undefined,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -357,7 +437,7 @@ export function LandingPage() {
       </section>
 
       {/* E. About Skillora */}
-      <section style={{ padding: '72px 0', background: 'var(--bg-elevated)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
+      <section id="about" style={{ padding: '72px 0', background: 'var(--bg-elevated)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
         <div className="container">
           <div className="grid-2" style={{ gap: 40, alignItems: 'center' }}>
             <div>
@@ -374,19 +454,19 @@ export function LandingPage() {
               </p>
             </div>
             <div className="grid-2" style={{ gap: 16 }}>
-              <div className="card">
+              <div className="card card-interactive">
                 <div className="stat-value gradient-text">100%</div>
                 <div className="subtle">Real Gemini-powered responses</div>
               </div>
-              <div className="card">
+              <div className="card card-interactive">
                 <div className="stat-value gradient-text">30 Days</div>
                 <div className="subtle">Clear paid cycle with auto-revert</div>
               </div>
-              <div className="card">
+              <div className="card card-interactive">
                 <div className="stat-value gradient-text">10 MB</div>
                 <div className="subtle">Secure PDF, DOCX & image uploads</div>
               </div>
-              <div className="card">
+              <div className="card card-interactive">
                 <div className="stat-value gradient-text">Private</div>
                 <div className="subtle">User-only AI history & files</div>
               </div>
@@ -406,6 +486,7 @@ export function LandingPage() {
             {FAQS.map((item, idx) => (
               <div key={item.q} className="glass-card" style={{ padding: '16px 20px' }}>
                 <button
+                  type="button"
                   onClick={() => setOpenFaq(openFaq === idx ? -1 : idx)}
                   style={{
                     width: '100%',
@@ -426,12 +507,13 @@ export function LandingPage() {
                     size={18}
                     style={{
                       transform: openFaq === idx ? 'rotate(180deg)' : 'none',
-                      transition: 'transform 0.2s',
+                      transition: 'transform 0.2s ease',
+                      flexShrink: 0,
                     }}
                   />
                 </button>
                 {openFaq === idx && (
-                  <p className="muted" style={{ marginTop: 12, marginBottom: 0, fontSize: '0.92rem' }}>
+                  <p className="muted anim-fade-in" style={{ marginTop: 12, marginBottom: 0, fontSize: '0.92rem' }}>
                     {item.a}
                   </p>
                 )}
@@ -494,9 +576,9 @@ export function LandingPage() {
             <Link to="/help-centre">Help Centre</Link>
             <Link to="/privacy">Privacy Statement</Link>
             <Link to="/terms">Terms of Use</Link>
-            <Link to="/login">Login</Link>
+            <Link to="/login">User Login</Link>
+            <Link to="/login?role=admin">Admin Login</Link>
             <Link to="/register">Register</Link>
-            <Link to="/admin/login">Admin</Link>
           </div>
           <div className="subtle">© {new Date().getFullYear()} Skillora. All rights reserved.</div>
         </div>

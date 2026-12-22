@@ -11,6 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import { CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
+import { PasswordInput } from '../../components/PasswordInput';
 import { useApp } from '../../contexts/AppContext';
 import { api, getErrorMessage } from '../../services/api';
 
@@ -64,9 +65,9 @@ export function AdminAnalyticsPage() {
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
               <LineChart data={data.users.growth_series}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} />
-                <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="label" stroke="var(--chart-tick)" fontSize={11} />
+                <YAxis stroke="var(--chart-tick)" fontSize={11} allowDecimals={false} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Line type="monotone" dataKey="new_users" name="New Users" stroke="#6366f1" strokeWidth={2.5} />
               </LineChart>
@@ -83,9 +84,9 @@ export function AdminAnalyticsPage() {
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
               <BarChart data={data.ai_usage.by_tool}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} />
-                <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="name" stroke="var(--chart-tick)" fontSize={11} />
+                <YAxis stroke="var(--chart-tick)" fontSize={11} allowDecimals={false} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Bar dataKey="count" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
               </BarChart>
@@ -338,10 +339,10 @@ export function AdminSettingsPage() {
           <form onSubmit={changePassword} className="card">
             <h3 className="card-title" style={{ marginBottom: 12 }}>Change Admin Password</h3>
             <div className="form-group">
-              <input className="input" type="password" placeholder="Current password" required value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} />
+              <PasswordInput placeholder="Current password" required autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} />
             </div>
             <div className="form-group">
-              <input className="input" type="password" placeholder="New password" minLength={6} required value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} />
+              <PasswordInput placeholder="New password" minLength={6} required autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} />
             </div>
             <button className="btn btn-primary">Update Password</button>
           </form>

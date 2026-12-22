@@ -28,6 +28,7 @@ import {
 } from 'recharts';
 import { useApp } from '../../contexts/AppContext';
 import { api, getErrorMessage } from '../../services/api';
+import { CountUp } from '../../components/CountUp';
 
 const PIE_COLORS = ['#8b5cf6', '#3b82f6', '#06b6d4', '#10b981'];
 
@@ -122,7 +123,7 @@ export function DashboardOverview() {
 
       <div className="page-header">
         <div>
-          <h1 className="page-title">{t('welcomeBack')}, <span className="gradient-text">{data.user_name}</span></h1>
+          <h1 className="page-title">{t('welcomeBack')}, <span className="gradient-text">{data.user_name || 'User'}</span></h1>
           <p className="muted" style={{ marginTop: 6, marginBottom: 0 }}>
             {t('tagline')} — Your live learning progress and AI quota overview.
           </p>
@@ -163,7 +164,7 @@ export function DashboardOverview() {
             <span className="subtle">{t('aiRequests')}</span>
             <div className="stat-icon"><Sparkles size={20} /></div>
           </div>
-          <div className="stat-value">{data.metrics.total_ai_requests}</div>
+          <div className="stat-value"><CountUp value={data.metrics.total_ai_requests} /></div>
           <div className="subtle">{t('todayRequests')}: {data.metrics.today_requests}</div>
         </div>
 
@@ -172,7 +173,7 @@ export function DashboardOverview() {
             <span className="subtle">{t('weekRequests')}</span>
             <div className="stat-icon"><Activity size={20} /></div>
           </div>
-          <div className="stat-value">{data.metrics.week_requests}</div>
+          <div className="stat-value"><CountUp value={data.metrics.week_requests} /></div>
           <div className="subtle">Successful AI operations</div>
         </div>
       </div>
@@ -248,9 +249,9 @@ export function DashboardOverview() {
                     <stop offset="95%" stopColor="#7c3aed" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
-                <XAxis dataKey="label" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="label" stroke="var(--chart-tick)" fontSize={12} />
+                <YAxis stroke="var(--chart-tick)" fontSize={12} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Area type="monotone" dataKey="minutes" name="Active Minutes" stroke="#7c3aed" fill="url(#actGrad)" strokeWidth={2} />
                 <Area type="monotone" dataKey="requests" name="AI Requests" stroke="#3b82f6" fill="transparent" strokeWidth={2} />
@@ -266,9 +267,9 @@ export function DashboardOverview() {
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
               <BarChart data={data.charts.weekly_activity}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
-                <XAxis dataKey="week" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="week" stroke="var(--chart-tick)" fontSize={12} />
+                <YAxis stroke="var(--chart-tick)" fontSize={12} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Bar dataKey="minutes" name="Active Mins" fill="#7c3aed" radius={[6, 6, 0, 0]} />
                 <Bar dataKey="requests" name="AI Requests" fill="#38bdf8" radius={[6, 6, 0, 0]} />

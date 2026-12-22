@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, Download, Globe, Moon, Palette, Save, ShieldAlert, Sun, Trash2 } from 'lucide-react';
+import { PasswordInput } from '../../components/PasswordInput';
 import { useApp } from '../../contexts/AppContext';
 import { api, API_BASE_URL, getErrorMessage, tokenStorage } from '../../services/api';
 
@@ -479,13 +480,13 @@ export function AccountPage() {
           <form onSubmit={changePassword} className="card">
             <h3 className="card-title" style={{ marginBottom: 12 }}>{t('changePassword')}</h3>
             <div className="form-group">
-              <input className="input" type="password" placeholder="Current password" required value={passwords.current_password} onChange={(e) => setPasswords({ ...passwords, current_password: e.target.value })} />
+              <PasswordInput placeholder="Current password" required autoComplete="current-password" value={passwords.current_password} onChange={(e) => setPasswords({ ...passwords, current_password: e.target.value })} />
             </div>
             <div className="form-group">
-              <input className="input" type="password" placeholder="New password (min 6 chars)" minLength={6} required value={passwords.new_password} onChange={(e) => setPasswords({ ...passwords, new_password: e.target.value })} />
+              <PasswordInput placeholder="New password (min 6 chars)" minLength={6} required autoComplete="new-password" value={passwords.new_password} onChange={(e) => setPasswords({ ...passwords, new_password: e.target.value })} />
             </div>
             <div className="form-group">
-              <input className="input" type="password" placeholder="Confirm new password" minLength={6} required value={passwords.confirm_password} onChange={(e) => setPasswords({ ...passwords, confirm_password: e.target.value })} />
+              <PasswordInput placeholder="Confirm new password" minLength={6} required autoComplete="new-password" value={passwords.confirm_password} onChange={(e) => setPasswords({ ...passwords, confirm_password: e.target.value })} />
             </div>
             <button className="btn btn-primary">Update Password</button>
           </form>

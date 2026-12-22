@@ -44,6 +44,6 @@ export function ProtectedAdminRoute({ children }) {
       </div>
     );
   }
-  if (!user || user.role !== 'admin') return <Navigate to="/admin/login" replace />;
+  if (!user || user.role !== 'admin') return <Navigate to="/login?role=admin" replace />;
   return children;
 }
