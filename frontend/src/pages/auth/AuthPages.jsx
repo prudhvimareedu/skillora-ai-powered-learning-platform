@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Lock, Mail, Moon, Shield, Sun, User } from 'lucide-react';
 import { Logo } from '../../components/Logo';
 import { PasswordInput } from '../../components/PasswordInput';
-import { SkilloraBrandStage } from '../../components/SkilloraBrandStage';
+import { SkilloraFolioStage } from '../../components/SkilloraFolioStage';
 import { useApp } from '../../contexts/AppContext';
 import { api, getErrorMessage } from '../../services/api';
 
@@ -22,10 +22,10 @@ function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
           <span className="badge badge-slate">AI Learning Platform</span>
         </div>
         <div className="auth-brand-center">
-          <SkilloraBrandStage variant="auth" />
+          <SkilloraFolioStage variant="auth" />
         </div>
         <div className="auth-brand-mobile-compact">
-          <SkilloraBrandStage variant="auth" compact />
+          <SkilloraFolioStage variant="auth" compact />
         </div>
         <div className="auth-brand-footer subtle">
           Private workspace · Secure sessions · Real Gemini AI

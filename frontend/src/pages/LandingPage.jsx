@@ -22,7 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
-import { SkilloraBrandStage } from '../components/SkilloraBrandStage';
+import { SkilloraFolioStage } from '../components/SkilloraFolioStage';
 import { useApp } from '../contexts/AppContext';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 import { api, getErrorMessage } from '../services/api';
@@ -336,7 +336,7 @@ export function LandingPage() {
             </div>
 
             <div className="anim-slide-up delay-1">
-              <SkilloraBrandStage variant="hero" />
+              <SkilloraFolioStage variant="hero" />
             </div>
           </div>
         </div>

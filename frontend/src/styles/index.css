@@ -824,227 +824,416 @@ code {
 .chat-bubble.assistant { align-self: flex-start; background: var(--bg-elevated); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 
 /* =========================================================================
-   SKILLORA ORIGINAL BRAND IDENTITY STAGE (Knowledge Constellation + Wordmark)
+   SKILLORA INTERACTIVE LAYERED FOLIO STAGE (Kinetic Masthead + Deck)
    ========================================================================= */
-.brand-stage {
+.folio-stage {
   position: relative;
   width: 100%;
-  padding: 28px 26px 26px;
+  padding: 28px 24px 26px;
   border-radius: var(--radius-xl);
-  background: var(--bg-card-solid);
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
-  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
-  transition: background-color 0.28s ease, border-color 0.28s ease, box-shadow 0.28s ease;
+  gap: 20px;
+  overflow: hidden;
+  transition: background-color 0.28s ease, border-color 0.28s ease;
 }
 
-.brand-stage-auth {
+.folio-stage-auth {
   background: transparent;
   border: none;
   box-shadow: none;
-  padding: 12px 0;
-}
-
-.brand-stage-compact {
-  gap: 8px;
   padding: 8px 0;
+  overflow: visible;
 }
 
-.brand-stage-grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, var(--border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
-  background-size: 40px 40px;
-  opacity: 0.35;
-  mask-image: radial-gradient(circle at 50% 45%, #000 35%, transparent 82%);
-  -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 35%, transparent 82%);
-  pointer-events: none;
+.folio-stage-compact {
+  padding: 6px 0;
+  gap: 6px;
 }
 
-.brand-stage-auth .brand-stage-grid {
-  opacity: 0.26;
-}
-
-.brand-constellation-wrap {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  max-width: 400px;
-  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
-  will-change: transform;
-}
-
-.brand-stage-compact .brand-constellation-wrap {
-  max-width: 240px;
-}
-
-.brand-constellation-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-@keyframes drawTrajectory {
-  from { stroke-dashoffset: 480; }
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes fadeEdge {
-  from { opacity: 0; }
-  to { opacity: 0.32; }
-}
-
-@keyframes popNode {
-  0% { opacity: 0; transform: scale(0.3); }
-  100% { opacity: 1; transform: scale(1); }
-}
-
-@keyframes apexPulse {
-  0%, 100% { transform: scale(0.88); opacity: 0.35; }
-  50% { transform: scale(1.22); opacity: 0.85; }
-}
-
-@keyframes slowArcRotate {
-  from { transform: rotate(0deg); transform-origin: 200px 148px; }
-  to { transform: rotate(360deg); transform-origin: 200px 148px; }
-}
-
-.brand-trajectory {
-  stroke-dasharray: 480;
-  stroke-dashoffset: 480;
-  animation: drawTrajectory 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
-}
-
-.brand-edge {
-  opacity: 0;
-  animation: fadeEdge 0.7s ease forwards;
-}
-
-.brand-node {
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: 0;
-  animation: popNode 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.brand-apex-ring {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: apexPulse 3.6s ease-in-out infinite;
-}
-
-.brand-arc-slow {
-  animation: slowArcRotate 90s linear infinite;
-}
-
-/* Assembling SKILLORA Letter Wordmark */
-.brand-wordmark-block {
-  position: relative;
-  z-index: 1;
+/* Kinetic Masthead */
+.folio-masthead {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  text-align: center;
+  width: 100%;
 }
 
-.brand-letters {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.11em;
+.folio-kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 310px;
 }
 
-.brand-letter-slot {
-  display: inline-block;
-  overflow: hidden;
-  padding: 2px 0;
+.folio-hairline {
+  flex: 1;
+  height: 1px;
+  background: var(--border-strong);
+  transform-origin: center;
+  animation: hairlineExpand 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes letterAssemble {
-  0% { transform: translateY(105%) rotateX(-35deg); opacity: 0; }
-  100% { transform: translateY(0) rotateX(0deg); opacity: 1; }
-}
-
-.brand-letter {
-  display: inline-block;
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: clamp(1.85rem, 3.2vw, 2.55rem);
-  letter-spacing: 0.04em;
-  line-height: 1;
-  color: var(--text);
-  animation: letterAssemble 0.65s cubic-bezier(0.2, 0.85, 0.25, 1) both;
-}
-
-.brand-stage-compact .brand-letter {
-  font-size: 1.65rem;
-}
-
-@keyframes drawRule {
+@keyframes hairlineExpand {
   from { transform: scaleX(0); opacity: 0; }
   to { transform: scaleX(1); opacity: 1; }
 }
 
-.brand-rule {
-  width: 140px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--gradient-brand);
-  transform-origin: center;
-  animation: drawRule 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.78s both;
-}
-
-.brand-tagline {
-  margin: 0;
-  font-size: 0.86rem;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--brand-primary);
-  animation: fadeIn 0.65s ease 0.96s both;
-}
-
-.brand-pillars {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
-.brand-pillar {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px 4px;
-  animation: slideUp 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-.brand-pillar-num {
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--brand-accent-gold);
-}
-
-.brand-pillar-title {
-  font-size: 0.88rem;
+.folio-edition {
+  font-size: 0.68rem;
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.folio-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(2.15rem, 3.6vw, 3.1rem);
+  line-height: 0.98;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
-.brand-pillar-desc {
-  font-size: 0.74rem;
-  line-height: 1.4;
+.folio-stage-compact .folio-wordmark {
+  font-size: 1.95rem;
+}
+
+@keyframes charSettle {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) rotateX(-40deg);
+    letter-spacing: 0.28em;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg);
+    letter-spacing: 0.02em;
+  }
+}
+
+.folio-char {
+  display: inline-block;
+  transform-origin: bottom center;
+  animation: charSettle 0.7s cubic-bezier(0.18, 0.9, 0.24, 1) both;
+}
+
+.folio-dot {
+  color: var(--brand-accent-gold);
+  display: inline-block;
+  animation: charSettle 0.6s cubic-bezier(0.18, 0.9, 0.24, 1) 0.56s both;
+}
+
+.folio-tagline {
+  display: inline-flex;
+  gap: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--brand-primary);
+  animation: fadeIn 0.6s ease 0.65s both;
+}
+
+/* Tactile Fanned Folio Deck */
+.folio-deck {
+  position: relative;
+  width: 100%;
+  max-width: 460px;
+  height: 318px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  perspective: 1100px;
+}
+
+.folio-card {
+  position: absolute;
+  width: 266px;
+  height: 274px;
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 18px 34px rgba(23, 28, 38, 0.09),
+    0 2px 6px rgba(23, 28, 38, 0.05);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition:
+    transform 0.48s cubic-bezier(0.2, 0.85, 0.25, 1),
+    box-shadow 0.32s ease,
+    border-color 0.32s ease,
+    opacity 0.32s ease;
+  opacity: 0.78;
+  will-change: transform;
+}
+
+[data-theme='dark'] .folio-card {
+  background: #1a212e;
+  border-color: #2c3547;
+  box-shadow:
+    0 22px 44px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.folio-card.is-front {
+  opacity: 1;
+  box-shadow:
+    0 24px 48px rgba(23, 28, 38, 0.14),
+    0 4px 12px rgba(23, 28, 38, 0.06);
+}
+
+[data-theme='dark'] .folio-card.is-front {
+  box-shadow:
+    0 28px 56px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.folio-accent-primary { border-top: 3px solid var(--brand-primary); }
+.folio-accent-secondary { border-top: 3px solid var(--brand-secondary); }
+.folio-accent-gold { border-top: 3px solid var(--brand-accent-gold); }
+
+.folio-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-muted);
+}
+
+.folio-card-num {
+  color: var(--brand-accent-gold);
+}
+
+.folio-card-title {
+  font-family: var(--font-display);
+  font-size: 1.38rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.05;
+}
+
+.folio-card-heading {
+  margin: 0;
+  font-size: 0.79rem;
+  line-height: 1.42;
+  color: var(--text-secondary);
+}
+
+/* Tactile Mini UI Previews inside Folio Cards */
+.folio-mini-preview {
+  flex: 1;
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+[data-theme='dark'] .folio-mini-preview {
+  background: #121721;
+  border-color: #252e3f;
+}
+
+.folio-line { height: 4px; border-radius: 4px; background: var(--border-strong); opacity: 0.6; }
+.folio-line-short { width: 38%; }
+.folio-line-mid { width: 62%; }
+
+.folio-bubble-user {
+  align-self: flex-end;
+  padding: 5px 8px;
+  border-radius: 8px 8px 2px 8px;
+  background: var(--brand-primary);
+  color: #fff;
+  font-size: 0.67rem;
+  font-weight: 600;
+  max-width: 88%;
+}
+
+.folio-bubble-ai {
+  align-self: flex-start;
+  padding: 6px 8px;
+  border-radius: 8px 8px 8px 2px;
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.65rem;
+  line-height: 1.38;
+}
+
+.folio-score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.folio-mini-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.folio-mini-score {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--brand-secondary);
+}
+
+.folio-meter {
+  width: 68px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.folio-meter-fill {
+  display: block;
+  width: 82%;
+  height: 100%;
+  background: var(--brand-secondary);
+  border-radius: 999px;
+}
+
+.folio-diff-old {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.folio-diff-new {
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.folio-q {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.folio-tags {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.folio-tags span {
+  font-size: 0.61rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.folio-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.folio-card-foot strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Chapter Selector Pills */
+.folio-chapters {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.folio-chapter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.folio-chapter-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.folio-chapter-btn.active {
+  background: var(--gradient-brand);
+  color: #ffffff;
+}
+
+.folio-chapter-num {
+  opacity: 0.75;
+  font-size: 0.7rem;
+}
+
+.folio-caption {
+  margin: 0;
+  max-width: 340px;
+  text-align: center;
+  font-size: 0.83rem;
+  line-height: 1.48;
+  color: var(--text-secondary);
+  animation: fadeIn 0.35s ease both;
+}
+
+@media (max-width: 540px) {
+  .folio-deck {
+    max-width: 100%;
+    height: 282px;
+  }
+  .folio-card {
+    width: 236px;
+    height: 262px;
+    padding: 15px;
+  }
 }
 
 /* =========================================================================
@@ -1083,7 +1272,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: center;
-  max-width: 480px;
+  max-width: 560px;
   width: 100%;
   margin: 0 auto;
 }
@@ -1156,9 +1345,6 @@ code {
   }
   .auth-form-card {
     padding: 26px 22px;
-  }
-  .brand-pillars {
-    grid-template-columns: 1fr;
   }
 }
 
