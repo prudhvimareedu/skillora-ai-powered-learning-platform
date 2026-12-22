@@ -38,30 +38,37 @@ function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
       {/* Right Clean Authentication Form Panel */}
       <div className="auth-form-pane">
         <div className="auth-form-deco" aria-hidden="true" />
-        <div className="auth-form-topbar">
+        <header className="auth-form-topbar" aria-label="Authentication page controls">
+          <Link
+            to={backTo}
+            className="auth-icon-btn"
+            aria-label="Go back"
+            title="Go back"
+          >
+            <ArrowLeft size={18} />
+          </Link>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="auth-icon-btn"
             onClick={() => updatePreferences({ theme: isDark ? 'light' : 'dark' }, false)}
-            aria-label="Toggle theme"
+            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
-            {isDark ? <Sun size={17} /> : <Moon size={17} />}
+            {isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <Link to={backTo} className="btn btn-ghost btn-sm">
-            <ArrowLeft size={15} /> Back
-          </Link>
-        </div>
+        </header>
 
-        <div className="auth-form-card anim-slide-up">
-          {badge && (
-            <div style={{ marginBottom: 12 }}>
-              <span className="badge badge-blue">{badge}</span>
-            </div>
-          )}
-          <h1 style={{ fontSize: '1.65rem', fontWeight: 800, marginBottom: 6 }}>{title}</h1>
-          <p className="muted" style={{ fontSize: '0.93rem', marginTop: 0, marginBottom: 22 }}>{subtitle}</p>
-          {children}
+        <div className="auth-form-center">
+          <div className="auth-form-card anim-slide-up">
+            {badge && (
+              <div style={{ marginBottom: 12 }}>
+                <span className="badge badge-blue">{badge}</span>
+              </div>
+            )}
+            <h1 style={{ fontSize: '1.65rem', fontWeight: 800, marginBottom: 6 }}>{title}</h1>
+            <p className="muted" style={{ fontSize: '0.93rem', marginTop: 0, marginBottom: 22 }}>{subtitle}</p>
+            {children}
+          </div>
         </div>
       </div>
     </div>

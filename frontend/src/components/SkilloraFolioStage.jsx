@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 const LETTERS = ['S', 'K', 'I', 'L', 'L', 'O', 'R', 'A'];
+const AUTO_INTERVAL_MS = 3500;
 
 const FOLIO_PAGES = [
   {
@@ -74,14 +75,44 @@ const FOLIO_PAGES = [
 ];
 
 /**
- * Original Skillora Identity Experience — Interactive Layered Folio Deck.
- * Tactile fanned pages representing Learn, Improve, and Achieve beneath a kinetic
- * tracking-compressing SKILLORA masthead. Zero butterflies, animals, brains, or node graphs.
+ * Original Skillora Identity Experience — Automatic Interactive Layered Folio Deck.
+ * Cycles 01 Learn -> 02 Improve -> 03 Achieve every 3.5 seconds continuously.
+ * Pauses automatically on hover, focus, hidden tab, or reduced motion preference.
  */
 export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
-  const [activeIndex, setActiveIndex] = useState(1);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isHidden, setIsHidden] = useState(false);
+  const [cycleKey, setCycleKey] = useState(0);
   const [hoverShift, setHoverShift] = useState({ x: 0, y: 0 });
   const stageRef = useRef(null);
+
+  useEffect(() => {
+    const onVisibility = () => setIsHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (compact || isPaused || isHidden) return undefined;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+        document.documentElement.getAttribute('data-reduced-motion') === 'true');
+    if (prefersReduced) return undefined;
+
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % FOLIO_PAGES.length);
+      setCycleKey((k) => k + 1);
+    }, AUTO_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [compact, isPaused, isHidden, cycleKey]);
+
+  const selectCard = (idx) => {
+    setActiveIndex(idx);
+    setCycleKey((k) => k + 1);
+  };
 
   const handlePointerMove = (e) => {
     if (
@@ -137,9 +168,15 @@ export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
         </div>
       </div>
 
-      {/* Interactive Layered Folio Card Deck (Desktop & Tablet) */}
+      {/* Automatic + Interactive Layered Folio Card Deck */}
       {!compact && (
-        <>
+        <div
+          className="folio-interactive-region"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+          onFocusCapture={() => setIsPaused(true)}
+          onBlurCapture={() => setIsPaused(false)}
+        >
           <div
             className="folio-deck"
             style={{
@@ -149,13 +186,18 @@ export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
             aria-label="Skillora learning stages"
           >
             {FOLIO_PAGES.map((page, idx) => {
-              const offset = idx - activeIndex;
+              // Wrap circularly so 01 -> 02 -> 03 -> 01 stays symmetric
+              let offset = idx - activeIndex;
+              if (offset > 1) offset -= FOLIO_PAGES.length;
+              if (offset < -1) offset += FOLIO_PAGES.length;
+
               const isActive = idx === activeIndex;
-              const translateX = offset * 46;
-              const translateY = isActive ? -4 : Math.abs(offset) * 14;
+              const translateX = offset * 48;
+              const translateY = isActive ? -4 : 14;
               const rotate = offset * 5;
+              const rotateY = offset * -12;
               const scale = isActive ? 1 : 0.9;
-              const zIndex = isActive ? 5 : 3 - Math.abs(offset);
+              const zIndex = isActive ? 5 : 2;
 
               return (
                 <button
@@ -163,13 +205,11 @@ export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onFocus={() => setActiveIndex(idx)}
-                  onClick={() => setActiveIndex(idx)}
+                  onClick={() => selectCard(idx)}
                   className={`folio-card-slot ${isActive ? 'is-front' : ''}`}
                   style={{
                     zIndex,
-                    transform: `translate3d(${translateX}px, ${translateY}px, 0) rotate(${rotate}deg) scale(${scale})`,
+                    transform: `translate3d(${translateX}px, ${translateY}px, 0) rotate(${rotate}deg) rotateY(${rotateY}deg) scale(${scale})`,
                   }}
                 >
                   <div className={`folio-card-body folio-accent-${page.accent} folio-anim-${idx + 1} ${isActive ? 'is-front' : ''}`}>
@@ -190,25 +230,32 @@ export function SkilloraFolioStage({ variant = 'hero', compact = false }) {
             })}
           </div>
 
-          {/* Interactive Chapter Selector Tabs */}
+          {/* Interactive Chapter Selector Pills with Subtle Auto-Advance Progress */}
           <div className="folio-chapters">
-            {FOLIO_PAGES.map((page, idx) => (
-              <button
-                key={page.id}
-                type="button"
-                onClick={() => setActiveIndex(idx)}
-                className={`folio-chapter-btn ${activeIndex === idx ? 'active' : ''}`}
-              >
-                <span className="folio-chapter-num">{page.num}</span>
-                <span>{page.title}</span>
-              </button>
-            ))}
+            {FOLIO_PAGES.map((page, idx) => {
+              const active = activeIndex === idx;
+              return (
+                <button
+                  key={page.id}
+                  type="button"
+                  onClick={() => selectCard(idx)}
+                  className={`folio-chapter-btn ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                >
+                  <span className="folio-chapter-num">{page.num}</span>
+                  <span>{page.title}</span>
+                  {active && !isPaused && !isHidden && (
+                    <span key={`p-${cycleKey}`} className="folio-chapter-progress" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <p className="folio-caption" key={activePage.id}>
             {activePage.detail}
           </p>
-        </>
+        </div>
       )}
     </div>
   );
