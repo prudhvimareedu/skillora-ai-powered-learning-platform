@@ -413,7 +413,7 @@ def get_me(ctx=Depends(get_current_user_and_session), db: Session = Depends(get_
 
 
 @router.post("/forgot-password")
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email, User.is_deleted.is_(False)).first()
     if user:
@@ -427,7 +427,11 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
             )
         )
         db.commit()
-        reset_link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={raw_token}"
+        reset_link = settings.build_frontend_url(
+            "/reset-password",
+            {"token": raw_token},
+            request_origin=request.headers.get("origin"),
+        )
         send_password_reset_email(user.email, user.full_name, reset_link)
 
     # Generic response prevents email enumeration
@@ -436,12 +440,47 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
     }
 
 
+@router.get("/reset-password/validate")
+def validate_reset_password_token(token: str = "", db: Session = Depends(get_db)):
+    clean_token = token.strip()
+    if len(clean_token) < 10:
+        return {
+            "valid": False,
+            "message": "This password reset link is missing or incomplete. Please request a new one.",
+        }
+
+    token_hash = hash_token(clean_token)
+    reset_rec = (
+        db.query(PasswordResetToken)
+        .filter(PasswordResetToken.token_hash == token_hash, PasswordResetToken.used_at.is_(None))
+        .first()
+    )
+    if not reset_rec or ensure_utc(reset_rec.expires_at) <= utc_now():
+        return {
+            "valid": False,
+            "message": "This password reset link is invalid, expired, or has already been used.",
+        }
+
+    user = db.query(User).filter(User.id == reset_rec.user_id, User.is_deleted.is_(False)).first()
+    if not user:
+        return {
+            "valid": False,
+            "message": "This password reset link is invalid, expired, or has already been used.",
+        }
+
+    return {"valid": True, "message": "Token is valid."}
+
+
 @router.post("/reset-password")
 def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
     if payload.new_password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="Passwords do not match.")
 
-    token_hash = hash_token(payload.token)
+    clean_token = payload.token.strip()
+    if len(clean_token) < 10:
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset link.")
+
+    token_hash = hash_token(clean_token)
     reset_rec = (
         db.query(PasswordResetToken)
         .filter(PasswordResetToken.token_hash == token_hash, PasswordResetToken.used_at.is_(None))
@@ -457,7 +496,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     now = utc_now()
     user.password_hash = hash_password(payload.new_password)
     reset_rec.used_at = now
-    # Invalidate other open tokens and active sessions for security
+    # Invalidate other open tokens, active sessions, and any failed-login lockouts
     db.query(PasswordResetToken).filter(
         PasswordResetToken.user_id == user.id,
         PasswordResetToken.used_at.is_(None),
@@ -466,6 +505,9 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
         AuthSession.user_id == user.id,
         AuthSession.revoked_at.is_(None),
     ).update({"revoked_at": now})
+    db.query(LoginAttempt).filter(
+        LoginAttempt.identifier == user.email.lower()
+    ).delete(synchronize_session=False)
     db.commit()
 
     send_password_changed_email(user.email, user.full_name)

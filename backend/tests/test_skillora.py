@@ -414,3 +414,166 @@ def test_contact_enquiry_full_lifecycle_and_security(client):
     sum_after = client.get("/api/admin/enquiries/summary", headers=admin_headers).json()
     assert sum_after["total"] == 3
     assert sum_after["unread"] == 1
+
+
+def test_cross_device_frontend_url_resolution():
+    from app.core.config import Settings
+
+    # 1. Local dev where FRONTEND_URL is mistakenly loopback but CORS includes LAN IP -> picks LAN IP
+    s_lan = Settings(
+        APP_ENV="development",
+        FRONTEND_URL="http://127.0.0.1:5173",
+        CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173,http://192.168.29.147:5173",
+    )
+    assert s_lan.resolve_frontend_url("http://localhost:5173") == "http://192.168.29.147:5173"
+    assert s_lan.resolve_frontend_url(None) == "http://192.168.29.147:5173"
+
+    # 2. Explicit LAN FRONTEND_URL stays LAN even when requested from laptop localhost
+    s_lan_explicit = Settings(
+        APP_ENV="development",
+        FRONTEND_URL="http://192.168.29.147:5173",
+        CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173,http://192.168.29.147:5173",
+    )
+    assert s_lan_explicit.resolve_frontend_url("http://127.0.0.1:5173") == "http://192.168.29.147:5173"
+    assert s_lan_explicit.resolve_frontend_url("https://evil.example") == "http://192.168.29.147:5173"
+
+    # 3. Production HTTPS: trusts allowlisted HTTPS alias, blocks untrusted Origin, falls back to FRONTEND_URL
+    s_prod = Settings(
+        APP_ENV="production",
+        FRONTEND_URL="https://skillora.vercel.app",
+        CORS_ORIGINS="https://skillora.vercel.app,https://www.skillora.com",
+    )
+    assert s_prod.resolve_frontend_url(None) == "https://skillora.vercel.app"
+    assert s_prod.resolve_frontend_url("https://www.skillora.com") == "https://www.skillora.com"
+    assert s_prod.resolve_frontend_url("https://attacker.example") == "https://skillora.vercel.app"
+    assert s_prod.resolve_frontend_url("http://localhost:5173") == "https://skillora.vercel.app"
+
+    # 4. build_frontend_url encodes query token cleanly
+    built = s_prod.build_frontend_url("/reset-password", {"token": "abc_123-XYZ"})
+    assert built == "https://skillora.vercel.app/reset-password?token=abc_123-XYZ"
+
+
+def test_password_reset_full_cross_device_lifecycle(client, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    from app.core.config import settings
+    from app.core.security import utc_now
+    from app.models.entities import LoginAttempt, PasswordResetToken
+    from datetime import timedelta
+
+    monkeypatch.setattr(settings, "FRONTEND_URL", "https://skillora.example.com")
+    monkeypatch.setattr(
+        settings,
+        "CORS_ORIGINS",
+        "http://localhost:5173,https://skillora.example.com,https://app.skillora.example.com",
+    )
+
+    _register_and_login(client, email="resetuser@test.com", password="OldPassword1!")
+
+    # Trigger lockout first so we verify password reset clears failed login attempts
+    for _ in range(5):
+        client.post("/api/auth/login", json={"email": "resetuser@test.com", "password": "wrongpassword"})
+
+    captured = {}
+
+    def fake_send_reset(to_email, name, reset_link):
+        captured["to"] = to_email
+        captured["link"] = reset_link
+        return True
+
+    with (
+        patch("app.api.auth.send_password_reset_email", side_effect=fake_send_reset),
+        patch("app.api.auth.send_password_changed_email", return_value=True),
+    ):
+        # Request from laptop localhost + also test spoofed Origin does NOT poison link
+        r = client.post(
+            "/api/auth/forgot-password",
+            json={"email": "resetuser@test.com"},
+            headers={"Origin": "https://evil-phish.example"},
+        )
+        assert r.status_code == 200
+        link = captured["link"]
+        assert link.startswith("https://skillora.example.com/reset-password?token=")
+        assert "127.0.0.1" not in link
+        assert "localhost" not in link
+        assert "evil-phish" not in link
+
+        token = parse_qs(urlparse(link).query)["token"][0]
+
+        # Validate missing/garbage token
+        assert client.get("/api/auth/reset-password/validate", params={"token": ""}).json()["valid"] is False
+        assert client.get("/api/auth/reset-password/validate", params={"token": "garbage-token-12345"}).json()["valid"] is False
+
+        # Validate real token (even with whitespace from mobile copy/paste)
+        val_ok = client.get("/api/auth/reset-password/validate", params={"token": f"  {token}  "})
+        assert val_ok.status_code == 200
+        assert val_ok.json()["valid"] is True
+
+        # Reset password (with trailing whitespace)
+        res = client.post(
+            "/api/auth/reset-password",
+            json={
+                "token": f" {token}\n",
+                "new_password": "NewPassword9!",
+                "confirm_password": "NewPassword9!",
+            },
+        )
+        assert res.status_code == 200
+
+        # Re-validating or reusing consumed token fails cleanly
+        assert client.get("/api/auth/reset-password/validate", params={"token": token}).json()["valid"] is False
+        reuse = client.post(
+            "/api/auth/reset-password",
+            json={"token": token, "new_password": "AnotherPassword1!", "confirm_password": "AnotherPassword1!"},
+        )
+        assert reuse.status_code == 400
+
+    # Lockout cleared & login works immediately with new password; old password rejected
+    old_login = client.post("/api/auth/login", json={"email": "resetuser@test.com", "password": "OldPassword1!"})
+    assert old_login.status_code == 401
+    new_login = client.post("/api/auth/login", json={"email": "resetuser@test.com", "password": "NewPassword9!"})
+    assert new_login.status_code == 200
+
+    # Verify LoginAttempt cleared
+    db = TestingSessionLocal()
+    assert db.query(LoginAttempt).filter(LoginAttempt.identifier == "resetuser@test.com").count() == 0
+
+    # Verify expired token is rejected by validate endpoint
+    from app.core.security import generate_secure_token, hash_token
+    from app.models.entities import User
+
+    u = db.query(User).filter(User.email == "resetuser@test.com").first()
+    expired_raw = generate_secure_token(32)
+    db.add(
+        PasswordResetToken(
+            user_id=u.id,
+            token_hash=hash_token(expired_raw),
+            expires_at=utc_now() - timedelta(minutes=1),
+        )
+    )
+    db.commit()
+    db.close()
+    assert client.get("/api/auth/reset-password/validate", params={"token": expired_raw}).json()["valid"] is False
+
+
+def test_password_reset_email_html_is_escaped_and_mobile_ready():
+    from app.services import email_service
+
+    sent_payload = {}
+
+    def fake_send_email(to_email, subject, html_body, text_body=""):
+        sent_payload["html"] = html_body
+        sent_payload["text"] = text_body
+        return True
+
+    with patch.object(email_service, "send_email", side_effect=fake_send_email):
+        ok = email_service.send_password_reset_email(
+            "user@test.com",
+            "Jane <script>alert(1)</script>",
+            "https://skillora.example.com/reset-password?token=safe_tok-1&x=\"1\"",
+        )
+    assert ok is True
+    assert "<script>" not in sent_payload["html"]
+    assert "&lt;script&gt;" in sent_payload["html"]
+    assert 'name="viewport"' in sent_payload["html"]
+    assert "https://skillora.example.com/reset-password?token=safe_tok-1" in sent_payload["text"]
+

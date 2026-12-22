@@ -2,7 +2,7 @@ import json
 from datetime import timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -136,6 +136,7 @@ def complete_onboarding(user: User = Depends(get_current_user), db: Session = De
 @router.post("/request-email-change")
 def request_email_change(
     payload: EmailChangeRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -158,7 +159,11 @@ def request_email_change(
     )
     db.commit()
 
-    verify_link = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={raw_token}"
+    verify_link = settings.build_frontend_url(
+        "/verify-email",
+        {"token": raw_token},
+        request_origin=request.headers.get("origin"),
+    )
     sent = send_email_verification_link(new_email, user.full_name, verify_link)
     return {
         "message": (

@@ -532,7 +532,12 @@ def admin_send_password_reset(user_id: int, request: Request, admin: User = Depe
     )
     _log_admin(db, admin, "send_password_reset", "user", str(u.id), {"email": u.email}, get_client_ip(request))
     db.commit()
-    sent = send_password_reset_email(u.email, u.full_name, f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={raw_token}")
+    reset_link = settings.build_frontend_url(
+        "/reset-password",
+        {"token": raw_token},
+        request_origin=request.headers.get("origin"),
+    )
+    sent = send_password_reset_email(u.email, u.full_name, reset_link)
     return {"message": "Password reset email sent." if sent else "Reset token generated (SMTP not configured).", "email_sent": sent}
 
 

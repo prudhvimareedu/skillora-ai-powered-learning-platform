@@ -1,7 +1,35 @@
+import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional
+from urllib.parse import urlencode, urlparse
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+
+
+def _normalize_origin(raw_url: Optional[str]) -> Optional[str]:
+    if not raw_url:
+        return None
+    candidate = raw_url.strip().rstrip("/")
+    if not candidate:
+        return None
+    parsed = urlparse(candidate)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    if parsed.username or parsed.password:
+        return None
+    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    netloc = f"{host}:{parsed.port}" if parsed.port else host
+    return f"{parsed.scheme}://{netloc}"
+
+
+def _is_loopback_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
+
 
 BACKEND_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
@@ -62,6 +90,62 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    def resolve_frontend_url(self, request_origin: Optional[str] = None) -> str:
+        """Return a safe, cross-device reachable frontend origin for emailed links.
+
+        Security: only trusts `request_origin` if it is explicitly listed in CORS_ORIGINS
+        (prevents Host/Origin header poisoning attacks).
+        Cross-device: prefers non-loopback origins (public HTTPS or LAN IP) so reset links
+        clicked on mobile phones and other laptops do not point to 127.0.0.1/localhost.
+        """
+        configured = _normalize_origin(self.FRONTEND_URL) or self.FRONTEND_URL.strip().rstrip("/")
+        allowlist = {
+            norm
+            for o in self.cors_origins_list
+            if (norm := _normalize_origin(o)) is not None
+        }
+        origin = _normalize_origin(request_origin)
+
+        # 1. Exact match from trusted non-loopback Origin (e.g. live domain or LAN IP)
+        if origin and origin in allowlist and not _is_loopback_url(origin):
+            return origin
+
+        # 2. Explicit non-loopback FRONTEND_URL (works even when triggered from laptop localhost)
+        if configured and not _is_loopback_url(configured):
+            return configured
+
+        # 3. Fallback when FRONTEND_URL is mistakenly loopback: pick a non-loopback CORS origin
+        non_loopback = sorted(
+            (o for o in allowlist if not _is_loopback_url(o)),
+            key=lambda u: (0 if u.startswith("https://") else 1, u),
+        )
+        if non_loopback:
+            logger.warning(
+                "FRONTEND_URL (%s) is loopback; using non-loopback origin %s for emailed link.",
+                configured,
+                non_loopback[0],
+            )
+            return non_loopback[0]
+
+        if self.APP_ENV == "production":
+            logger.error(
+                "FRONTEND_URL (%s) points to loopback in production; emailed links will fail on mobile/other laptops.",
+                configured,
+            )
+        return configured
+
+    def build_frontend_url(
+        self,
+        path: str,
+        params: Optional[Dict[str, str]] = None,
+        request_origin: Optional[str] = None,
+    ) -> str:
+        base = self.resolve_frontend_url(request_origin).rstrip("/")
+        clean_path = "/" + path.lstrip("/")
+        if params:
+            return f"{base}{clean_path}?{urlencode(params)}"
+        return f"{base}{clean_path}"
 
     @property
     def max_upload_bytes(self) -> int:

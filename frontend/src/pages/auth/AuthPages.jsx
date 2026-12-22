@@ -340,7 +340,7 @@ export function ForgotPasswordPage() {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post('/api/auth/forgot-password', { email });
+      const res = await api.post('/api/auth/forgot-password', { email: email.trim() });
       setSentMessage(res.data.message);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -357,15 +357,33 @@ export function ForgotPasswordPage() {
     >
       {error && <div className="alert alert-danger">{error}</div>}
       {sentMessage ? (
-        <div className="alert alert-success">
-          <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
-          <span>{sentMessage}</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="alert alert-success" style={{ marginBottom: 0 }}>
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+            <span>{sentMessage}</span>
+          </div>
+          <p className="subtle" style={{ margin: 0, fontSize: '0.86rem' }}>
+            Open the link from your email on any mobile phone or laptop (check your Spam folder if it does not arrive within a minute).
+          </p>
+          <Link to="/login" className="btn btn-secondary btn-block">Back to Login</Link>
         </div>
       ) : (
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label className="form-label">Email Address</label>
-            <input className="input" type="email" placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <div style={{ position: 'relative' }}>
+              <Mail size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+              <input
+                className="input"
+                style={{ paddingLeft: 38 }}
+                type="email"
+                placeholder="you@example.com"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
           </div>
           <button className="btn btn-primary btn-block" disabled={loading}>
             {loading ? 'Sending...' : 'Send Reset Link'}
@@ -378,15 +396,52 @@ export function ForgotPasswordPage() {
 
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
-  const token = params.get('token') || '';
+  const token = (params.get('token') || '').trim();
   const [form, setForm] = useState({ new_password: '', confirm_password: '' });
+  const [tokenState, setTokenState] = useState({ checking: Boolean(token), valid: false, message: '' });
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    if (!token) {
+      setTokenState({
+        checking: false,
+        valid: false,
+        message: 'This password reset link is missing or incomplete. Please request a new reset link.',
+      });
+      return () => { active = false; };
+    }
+    setTokenState({ checking: true, valid: false, message: '' });
+    api
+      .get('/api/auth/reset-password/validate', { params: { token } })
+      .then((res) => {
+        if (!active) return;
+        setTokenState({
+          checking: false,
+          valid: Boolean(res.data?.valid),
+          message: res.data?.message || 'This password reset link is invalid, expired, or has already been used.',
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setTokenState({
+          checking: false,
+          valid: false,
+          message: getErrorMessage(err, 'Could not verify your reset link. Please try again or request a new one.'),
+        });
+      });
+    return () => { active = false; };
+  }, [token]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (form.new_password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
     if (form.new_password !== form.confirm_password) {
       setError('Passwords do not match.');
       return;
@@ -406,9 +461,25 @@ export function ResetPasswordPage() {
     <AuthShell title="Reset Password" subtitle="Choose a new password for your Skillora account." backTo="/login">
       {error && <div className="alert alert-danger">{error}</div>}
       {done ? (
-        <div>
-          <div className="alert alert-success">Password reset successfully! You can now log in with your new password.</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="alert alert-success" style={{ marginBottom: 0 }}>
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+            <span>Password reset successfully! You can now log in with your new password.</span>
+          </div>
           <Link to="/login" className="btn btn-primary btn-block">Go to Login</Link>
+        </div>
+      ) : tokenState.checking ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0' }}>
+          <div className="spinner" />
+          <span className="muted">Verifying your password reset link...</span>
+        </div>
+      ) : !tokenState.valid ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="alert alert-danger" style={{ marginBottom: 0 }}>
+            <span>{tokenState.message}</span>
+          </div>
+          <Link to="/forgot-password" className="btn btn-primary btn-block">Request a New Reset Link</Link>
+          <Link to="/login" className="btn btn-secondary btn-block">Back to Login</Link>
         </div>
       ) : (
         <form onSubmit={handleSubmit}>
@@ -436,7 +507,7 @@ export function ResetPasswordPage() {
               onChange={(e) => setForm({ ...form, confirm_password: e.target.value })}
             />
           </div>
-          <button className="btn btn-primary btn-block" disabled={loading || !token}>
+          <button className="btn btn-primary btn-block" disabled={loading}>
             {loading ? 'Updating...' : 'Update Password'}
           </button>
         </form>
