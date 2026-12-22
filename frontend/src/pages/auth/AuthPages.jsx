@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Lock, Mail, Moon, Shield, Sun, User } from 'lucide-react';
 import { Logo } from '../../components/Logo';
 import { PasswordInput } from '../../components/PasswordInput';
+import { SkilloraBrandStage } from '../../components/SkilloraBrandStage';
 import { useApp } from '../../contexts/AppContext';
 import { api, getErrorMessage } from '../../services/api';
 
@@ -11,45 +12,51 @@ function AuthShell({ title, subtitle, badge, children, backTo = '/' }) {
   const isDark = settings.theme === 'dark';
 
   return (
-    <div
-      className="hero-bg"
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-      }}
-    >
-      <div className="anim-slide-up" style={{ width: '100%', maxWidth: 460 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22, gap: 10 }}>
+    <div className="auth-split">
+      {/* Left Animated Skillora Brand Identity Panel */}
+      <div className="auth-brand-pane">
+        <div className="auth-brand-topbar">
           <Link to="/">
-            <Logo size={36} showTagline />
+            <Logo size={34} showTagline={false} />
           </Link>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => updatePreferences({ theme: isDark ? 'light' : 'dark' }, false)}
-              aria-label="Toggle theme"
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            >
-              {isDark ? <Sun size={17} /> : <Moon size={17} />}
-            </button>
-            <Link to={backTo} className="btn btn-ghost btn-sm">
-              <ArrowLeft size={15} /> Back
-            </Link>
-          </div>
+          <span className="badge badge-slate">AI Learning Platform</span>
         </div>
-        <div className="glass-card" style={{ padding: 30 }}>
+        <div className="auth-brand-center">
+          <SkilloraBrandStage variant="auth" />
+        </div>
+        <div className="auth-brand-mobile-compact">
+          <SkilloraBrandStage variant="auth" compact />
+        </div>
+        <div className="auth-brand-footer subtle">
+          Private workspace · Secure sessions · Real Gemini AI
+        </div>
+      </div>
+
+      {/* Right Clean Authentication Form Panel */}
+      <div className="auth-form-pane">
+        <div className="auth-form-topbar">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => updatePreferences({ theme: isDark ? 'light' : 'dark' }, false)}
+            aria-label="Toggle theme"
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            {isDark ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+          <Link to={backTo} className="btn btn-ghost btn-sm">
+            <ArrowLeft size={15} /> Back
+          </Link>
+        </div>
+
+        <div className="auth-form-card anim-slide-up">
           {badge && (
             <div style={{ marginBottom: 12 }}>
               <span className="badge badge-blue">{badge}</span>
             </div>
           )}
-          <h1 style={{ fontSize: '1.55rem', fontWeight: 800, marginBottom: 6 }}>{title}</h1>
-          <p className="muted" style={{ fontSize: '0.92rem', marginTop: 0, marginBottom: 20 }}>{subtitle}</p>
+          <h1 style={{ fontSize: '1.65rem', fontWeight: 800, marginBottom: 6 }}>{title}</h1>
+          <p className="muted" style={{ fontSize: '0.93rem', marginTop: 0, marginBottom: 22 }}>{subtitle}</p>
           {children}
         </div>
       </div>

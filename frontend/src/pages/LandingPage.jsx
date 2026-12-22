@@ -22,7 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
-import { CinematicBloomScene, HeroAmbientCanvas } from '../components/CinematicHeroScene';
+import { SkilloraBrandStage } from '../components/SkilloraBrandStage';
 import { useApp } from '../contexts/AppContext';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 import { api, getErrorMessage } from '../services/api';
@@ -279,9 +279,8 @@ export function LandingPage() {
         )}
       </header>
 
-      {/* A. Cinematic Blooming Flower & Butterfly Hero */}
+      {/* A. Hero Section — Original Skillora Knowledge & Growth Identity */}
       <section className="hero-bg" style={{ padding: '72px 0 80px' }}>
-        <HeroAmbientCanvas />
         <div className="container">
           <div className="grid-2" style={{ alignItems: 'center', gap: 40 }}>
             <div className="anim-slide-up">
@@ -337,7 +336,7 @@ export function LandingPage() {
             </div>
 
             <div className="anim-slide-up delay-1">
-              <CinematicBloomScene />
+              <SkilloraBrandStage variant="hero" />
             </div>
           </div>
         </div>

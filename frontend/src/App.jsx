@@ -28,6 +28,7 @@ import { AdminSubscriptionsPage, AdminTransactionsPage } from './pages/admin/Adm
 import { AdminAnalyticsPage, AdminSettingsPage } from './pages/admin/AdminAnalyticsSettings';
 import { AdminEnquiriesPage } from './pages/admin/AdminEnquiries';
 import { initAnalytics, trackPageView } from './services/analytics';
+import { useCursorInteractions } from './hooks/useCursorInteractions';
 
 function AnalyticsTracker() {
   const location = useLocation();
@@ -52,6 +53,7 @@ function NotFoundPage() {
 }
 
 export default function App() {
+  useCursorInteractions();
   return (
     <AppProvider>
       <BrowserRouter>
