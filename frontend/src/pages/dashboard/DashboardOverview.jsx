@@ -30,7 +30,7 @@ import { useApp } from '../../contexts/AppContext';
 import { api, getErrorMessage } from '../../services/api';
 import { CountUp } from '../../components/CountUp';
 
-const PIE_COLORS = ['#8b5cf6', '#3b82f6', '#06b6d4', '#10b981'];
+const PIE_COLORS = ['#1e4d6b', '#1f6f68', '#5a627a', '#b68a3e'];
 
 function formatDuration(seconds) {
   const s = Math.max(0, Number(seconds) || 0);
@@ -94,10 +94,10 @@ export function DashboardOverview() {
   }
 
   const tools = [
-    { key: 'chat', title: t('toolChatTitle'), to: '/dashboard/tools/chat', icon: MessageSquareCode, color: '#8b5cf6' },
-    { key: 'resume', title: t('toolResumeTitle'), to: '/dashboard/tools/resume', icon: FileSearch, color: '#3b82f6' },
-    { key: 'summarizer', title: t('toolSummarizerTitle'), to: '/dashboard/tools/summarizer', icon: FileText, color: '#06b6d4' },
-    { key: 'interview', title: t('toolInterviewTitle'), to: '/dashboard/tools/interview', icon: BrainCircuit, color: '#10b981' },
+    { key: 'chat', title: t('toolChatTitle'), to: '/dashboard/tools/chat', icon: MessageSquareCode, color: '#1e4d6b' },
+    { key: 'resume', title: t('toolResumeTitle'), to: '/dashboard/tools/resume', icon: FileSearch, color: '#1f6f68' },
+    { key: 'summarizer', title: t('toolSummarizerTitle'), to: '/dashboard/tools/summarizer', icon: FileText, color: '#5a627a' },
+    { key: 'interview', title: t('toolInterviewTitle'), to: '/dashboard/tools/interview', icon: BrainCircuit, color: '#9c732e' },
   ];
 
   const isFree = data.subscription.plan_code === 'free';
@@ -245,16 +245,16 @@ export function DashboardOverview() {
               <AreaChart data={data.charts.daily_activity}>
                 <defs>
                   <linearGradient id="actGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#7c3aed" stopOpacity={0.5} />
-                    <stop offset="95%" stopColor="#7c3aed" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#1e4d6b" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#1e4d6b" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                 <XAxis dataKey="label" stroke="var(--chart-tick)" fontSize={12} />
                 <YAxis stroke="var(--chart-tick)" fontSize={12} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
-                <Area type="monotone" dataKey="minutes" name="Active Minutes" stroke="#7c3aed" fill="url(#actGrad)" strokeWidth={2} />
-                <Area type="monotone" dataKey="requests" name="AI Requests" stroke="#3b82f6" fill="transparent" strokeWidth={2} />
+                <Area type="monotone" dataKey="minutes" name="Active Minutes" stroke="#1e4d6b" fill="url(#actGrad)" strokeWidth={2} />
+                <Area type="monotone" dataKey="requests" name="AI Requests" stroke="#1f6f68" fill="transparent" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -271,8 +271,8 @@ export function DashboardOverview() {
                 <XAxis dataKey="week" stroke="var(--chart-tick)" fontSize={12} />
                 <YAxis stroke="var(--chart-tick)" fontSize={12} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
-                <Bar dataKey="minutes" name="Active Mins" fill="#7c3aed" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="requests" name="AI Requests" fill="#38bdf8" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="minutes" name="Active Mins" fill="#1e4d6b" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="requests" name="AI Requests" fill="#4ba39a" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

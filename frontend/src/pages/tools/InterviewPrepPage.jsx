@@ -238,7 +238,7 @@ export function InterviewPrepPage() {
 
           {/* Current Active Question */}
           {session.status !== 'completed' && currentQuestion && (
-            <form onSubmit={handleSubmitAnswer} className="card" style={{ borderColor: '#7c3aed' }}>
+            <form onSubmit={handleSubmitAnswer} className="card" style={{ borderColor: 'var(--brand-primary)' }}>
               <div className="badge badge-blue" style={{ marginBottom: 10 }}>
                 Question {currentQuestion.question_index + 1} of {session.total_questions}
               </div>

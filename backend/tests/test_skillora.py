@@ -397,3 +397,20 @@ def test_contact_enquiry_full_lifecycle_and_security(client):
     # Admin overview reflects remaining unread count (0 after both reviewed/replied)
     ov = client.get("/api/admin/overview", headers=admin_headers).json()
     assert ov["cards"]["new_enquiries"] == 0
+
+    # 8. Legacy Help->Contact endpoint also mirrors straight into Admin Enquiries
+    sup = client.post(
+        "/api/support/contact",
+        json={
+            "name": "Help Form Sender",
+            "email": "help.sender@example.com",
+            "subject": "Question from Help tab",
+            "category": "contact",
+            "message": "Ensuring the dashboard Help Contact form reaches Admin Enquiries.",
+        },
+    )
+    assert sup.status_code == 200
+    assert sup.json()["enquiry_uid"].startswith("ENQ-")
+    sum_after = client.get("/api/admin/enquiries/summary", headers=admin_headers).json()
+    assert sum_after["total"] == 3
+    assert sum_after["unread"] == 1

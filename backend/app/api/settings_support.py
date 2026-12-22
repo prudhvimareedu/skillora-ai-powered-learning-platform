@@ -6,8 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.security import decode_access_token, utc_now
 from app.models.entities import (
     AIUsageRecord,
+    ContactEnquiry,
     FeatureRequest,
     PlatformSettings,
     SupportRequest,
@@ -164,20 +166,54 @@ def get_public_platform_config(db: Session = Depends(get_db)):
 
 @support_router.post("/contact")
 def submit_contact(payload: ContactRequest, db: Session = Depends(get_db)):
+    import secrets
+
+    category_map = {
+        "contact": "General Enquiry",
+        "bug": "Technical Support",
+        "feedback": "Feedback and Suggestions",
+    }
+    clean_name = payload.name.strip()
+    clean_email = payload.email.strip().lower()
+    clean_subject = payload.subject.strip()
+    clean_message = payload.message.strip()
+
+    linked_user = db.query(User).filter(User.email == clean_email, User.is_deleted.is_(False)).first()
+
     req = SupportRequest(
-        name=payload.name.strip(),
-        email=payload.email.strip().lower(),
-        subject=payload.subject.strip(),
-        message=payload.message.strip(),
+        user_id=linked_user.id if linked_user else None,
+        name=clean_name,
+        email=clean_email,
+        subject=clean_subject,
+        message=clean_message,
         category=payload.category,
         status="open",
     )
     db.add(req)
+
+    # Mirror directly into contact_enquiries so ALL Contact/Support submissions appear in Admin -> Enquiries
+    enquiry_uid = f"ENQ-{utc_now().strftime('%y%m%d')}-{secrets.token_hex(3).upper()}"
+    enq = ContactEnquiry(
+        enquiry_uid=enquiry_uid,
+        user_id=linked_user.id if linked_user else None,
+        full_name=clean_name,
+        email=clean_email,
+        subject=clean_subject,
+        category=category_map.get(payload.category, "General Enquiry"),
+        message=clean_message,
+        status="New",
+        priority="Medium",
+        is_reviewed=False,
+        admin_notes="",
+    )
+    db.add(enq)
     db.commit()
     db.refresh(req)
+    db.refresh(enq)
     return {
         "id": req.id,
-        "message": "Your request has been received. Our team will review it via email.",
+        "enquiry_uid": enq.enquiry_uid,
+        "message": f"Your enquiry ({enq.enquiry_uid}) has been received and sent to our team.",
     }
 
 

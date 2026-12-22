@@ -93,7 +93,7 @@ export function ResumeAnalyzerPage() {
                 gap: 8,
               }}
             >
-              <UploadCloud size={30} color="#7c3aed" />
+              <UploadCloud size={30} color="var(--brand-primary)" />
               <span style={{ fontWeight: 600 }}>{file ? file.name : 'Click to choose PDF or DOCX'}</span>
               <span className="subtle">{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : 'Max size: 10 MB'}</span>
               <input

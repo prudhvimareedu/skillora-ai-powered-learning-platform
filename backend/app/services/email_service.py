@@ -51,7 +51,7 @@ def _wrap_html(title: str, body_html: str) -> str:
     <body style="margin:0;padding:24px;background:#0b1120;font-family:Inter,Arial,sans-serif;color:#e2e8f0;">
       <div style="max-width:560px;margin:0 auto;background:#111a2e;border:1px solid #243252;border-radius:16px;padding:32px;">
         <div style="margin-bottom:20px;">
-          <span style="font-size:22px;font-weight:800;background:linear-gradient(90deg,#8b5cf6,#3b82f6);-webkit-background-clip:text;color:#818cf8;">SKILLORA</span>
+          <span style="font-size:22px;font-weight:800;color:#1e4d6b;">SKILLORA</span>
           <span style="display:block;font-size:12px;color:#94a3b8;margin-top:2px;">Learn. Improve. Achieve.</span>
         </div>
         <h2 style="margin:0 0 16px;color:#ffffff;font-size:20px;">{title}</h2>
@@ -74,7 +74,7 @@ def send_password_reset_email(to_email: str, name: str, reset_link: str) -> bool
         <p>We received a request to reset your Skillora password. Click the button below to choose a new password.
         This link expires in {settings.PASSWORD_RESET_EXPIRE_MINUTES} minutes and can only be used once.</p>
         <p style="margin:24px 0;">
-          <a href="{reset_link}" style="background:linear-gradient(90deg,#7c3aed,#2563eb);color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:600;display:inline-block;">
+          <a href="{reset_link}" style="background:linear-gradient(135deg,#1e4d6b,#1f6f68);color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:600;display:inline-block;">
             Reset Password
           </a>
         </p>
@@ -115,7 +115,7 @@ def send_email_verification_link(to_email: str, name: str, verify_link: str) -> 
         <p>You requested to change your Skillora account email to <strong>{to_email}</strong>.
         Please confirm this address within {settings.EMAIL_VERIFY_EXPIRE_MINUTES} minutes:</p>
         <p style="margin:24px 0;">
-          <a href="{verify_link}" style="background:linear-gradient(90deg,#7c3aed,#2563eb);color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:600;display:inline-block;">
+          <a href="{verify_link}" style="background:linear-gradient(135deg,#1e4d6b,#1f6f68);color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:600;display:inline-block;">
             Verify Email Address
           </a>
         </p>

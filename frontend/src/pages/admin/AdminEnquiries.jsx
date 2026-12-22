@@ -171,14 +171,14 @@ export function AdminEnquiriesPage() {
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">Total Enquiries</span>
-            <Inbox size={18} color="#6366f1" />
+            <Inbox size={18} color="#1e4d6b" />
           </div>
           <div className="stat-value"><CountUp value={summary.total} /></div>
         </div>
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">New / Unreviewed</span>
-            <Mail size={18} color="#8b5cf6" />
+            <Mail size={18} color="#5a627a" />
           </div>
           <div className="stat-value"><CountUp value={summary.unread} /></div>
           <span className="subtle">New status: {summary.new}</span>
@@ -186,14 +186,14 @@ export function AdminEnquiriesPage() {
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">In Progress</span>
-            <Clock size={18} color="#3b82f6" />
+            <Clock size={18} color="#1f6f68" />
           </div>
           <div className="stat-value"><CountUp value={summary.in_progress} /></div>
         </div>
         <div className="card stat-card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span className="subtle">Resolved</span>
-            <CheckCircle2 size={18} color="#10b981" />
+            <CheckCircle2 size={18} color="#1b7f5a" />
           </div>
           <div className="stat-value"><CountUp value={summary.resolved} /></div>
         </div>

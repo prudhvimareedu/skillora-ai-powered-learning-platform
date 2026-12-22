@@ -40,8 +40,8 @@ export function HeroAmbientCanvas() {
 
     const isDark = settings.theme === 'dark';
     const isMobile = window.innerWidth < 768;
-    const particleCount = isMobile ? 22 : 42;
-    const leafCount = isMobile ? 5 : 10;
+    const particleCount = isMobile ? 14 : 26;
+    const leafCount = isMobile ? 3 : 6;
 
     const particles = Array.from({ length: particleCount }, (_, i) => ({
       x: Math.random() * width,
@@ -73,11 +73,11 @@ export function HeroAmbientCanvas() {
       const s = l.size;
       const grad = ctx.createLinearGradient(-s, -s * 0.3, s, s * 0.4);
       if (l.tint === 'gold') {
-        grad.addColorStop(0, isDark ? 'rgba(251,191,36,0.42)' : 'rgba(245,158,11,0.32)');
-        grad.addColorStop(1, isDark ? 'rgba(167,139,250,0.22)' : 'rgba(124,58,237,0.18)');
+        grad.addColorStop(0, isDark ? 'rgba(207,165,91,0.34)' : 'rgba(182,138,62,0.26)');
+        grad.addColorStop(1, isDark ? 'rgba(92,147,184,0.18)' : 'rgba(30,77,107,0.14)');
       } else {
-        grad.addColorStop(0, isDark ? 'rgba(52,211,153,0.36)' : 'rgba(16,185,129,0.26)');
-        grad.addColorStop(1, isDark ? 'rgba(56,189,248,0.2)' : 'rgba(59,130,246,0.16)');
+        grad.addColorStop(0, isDark ? 'rgba(75,163,154,0.32)' : 'rgba(31,111,104,0.22)');
+        grad.addColorStop(1, isDark ? 'rgba(92,147,184,0.16)' : 'rgba(30,77,107,0.12)');
       }
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -112,9 +112,9 @@ export function HeroAmbientCanvas() {
         const twinkle = 0.65 + 0.35 * Math.sin(t * 0.002 + p.phase);
         const a = p.alpha * twinkle;
         let core;
-        if (p.hue === 'gold') core = isDark ? `rgba(253, 224, 71, ${a})` : `rgba(245, 158, 11, ${a * 0.85})`;
-        else if (p.hue === 'violet') core = isDark ? `rgba(196, 181, 253, ${a})` : `rgba(124, 58, 237, ${a * 0.65})`;
-        else core = isDark ? `rgba(125, 211, 252, ${a})` : `rgba(37, 99, 235, ${a * 0.6})`;
+        if (p.hue === 'gold') core = isDark ? `rgba(207, 165, 91, ${a * 0.72})` : `rgba(182, 138, 62, ${a * 0.55})`;
+        else if (p.hue === 'violet') core = isDark ? `rgba(92, 147, 184, ${a * 0.6})` : `rgba(30, 77, 107, ${a * 0.38})`;
+        else core = isDark ? `rgba(75, 163, 154, ${a * 0.58})` : `rgba(31, 111, 104, ${a * 0.36})`;
 
         const rad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.4);
         rad.addColorStop(0, core);
@@ -191,41 +191,40 @@ export function CinematicBloomScene() {
       <svg className="bloom-svg" viewBox="0 0 420 420" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#fef08a" stopOpacity="1" />
-            <stop offset="45%" stopColor="#fbbf24" stopOpacity="0.88" />
-            <stop offset="78%" stopColor="#c084fc" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="#7c3aed" stopOpacity="0" />
+            <stop offset="0%" stopColor="#f5e6c4" stopOpacity="1" />
+            <stop offset="48%" stopColor="#cfa55b" stopOpacity="0.72" />
+            <stop offset="80%" stopColor="#4ba39a" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#1e4d6b" stopOpacity="0" />
           </radialGradient>
 
           <linearGradient id="outerPetalGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#a78bfa" stopOpacity="0.92" />
-            <stop offset="55%" stopColor="#6366f1" stopOpacity="0.72" />
-            <stop offset="100%" stopColor="#fef3c7" stopOpacity="0.85" />
+            <stop offset="0%" stopColor="#1e4d6b" stopOpacity="0.82" />
+            <stop offset="55%" stopColor="#3c7093" stopOpacity="0.62" />
+            <stop offset="100%" stopColor="#f4efe6" stopOpacity="0.88" />
           </linearGradient>
 
           <linearGradient id="midPetalGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#e879f9" stopOpacity="0.88" />
-            <stop offset="48%" stopColor="#8b5cf6" stopOpacity="0.82" />
-            <stop offset="100%" stopColor="#fde68a" stopOpacity="0.92" />
+            <stop offset="0%" stopColor="#1f6f68" stopOpacity="0.8" />
+            <stop offset="52%" stopColor="#4ba39a" stopOpacity="0.65" />
+            <stop offset="100%" stopColor="#f0e2c3" stopOpacity="0.9" />
           </linearGradient>
 
           <linearGradient id="innerPetalGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fde68a" stopOpacity="0.96" />
-            <stop offset="55%" stopColor="#f9a8d4" stopOpacity="0.84" />
-            <stop offset="100%" stopColor="#a78bfa" stopOpacity="0.9" />
+            <stop offset="0%" stopColor="#e8d2a2" stopOpacity="0.94" />
+            <stop offset="58%" stopColor="#c9dfd9" stopOpacity="0.82" />
+            <stop offset="100%" stopColor="#5c93b8" stopOpacity="0.75" />
           </linearGradient>
 
           <linearGradient id="wingForeGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#7c3aed" />
-            <stop offset="45%" stopColor="#3b82f6" />
-            <stop offset="82%" stopColor="#38bdf8" />
-            <stop offset="100%" stopColor="#fde047" />
+            <stop offset="0%" stopColor="#1e4d6b" />
+            <stop offset="52%" stopColor="#1f6f68" />
+            <stop offset="100%" stopColor="#d4b06b" />
           </linearGradient>
 
           <linearGradient id="wingHindGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#9333ea" />
-            <stop offset="58%" stopColor="#6366f1" />
-            <stop offset="100%" stopColor="#fbbf24" />
+            <stop offset="0%" stopColor="#265978" />
+            <stop offset="60%" stopColor="#3d8680" />
+            <stop offset="100%" stopColor="#cfa55b" />
           </linearGradient>
 
           <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
@@ -355,12 +354,12 @@ export function CinematicBloomScene() {
             </g>
 
             {/* Body & Antennae */}
-            <ellipse cx="0" cy="4" rx="3.4" ry="15" fill="#312e81" />
-            <circle cx="0" cy="-13" r="3.6" fill="#4c1d95" />
-            <path d="M-1,-15 Q-10,-28 -16,-30" stroke="#4c1d95" strokeWidth="1.2" strokeLinecap="round" fill="none" />
-            <path d="M1,-15 Q10,-28 16,-30" stroke="#4c1d95" strokeWidth="1.2" strokeLinecap="round" fill="none" />
-            <circle cx="-16" cy="-30" r="1.8" fill="#fbbf24" />
-            <circle cx="16" cy="-30" r="1.8" fill="#fbbf24" />
+            <ellipse cx="0" cy="4" rx="3.4" ry="15" fill="#172536" />
+            <circle cx="0" cy="-13" r="3.6" fill="#1e4d6b" />
+            <path d="M-1,-15 Q-10,-28 -16,-30" stroke="#1e4d6b" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+            <path d="M1,-15 Q10,-28 16,-30" stroke="#1e4d6b" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+            <circle cx="-16" cy="-30" r="1.8" fill="#cfa55b" />
+            <circle cx="16" cy="-30" r="1.8" fill="#cfa55b" />
           </g>
         </g>
 

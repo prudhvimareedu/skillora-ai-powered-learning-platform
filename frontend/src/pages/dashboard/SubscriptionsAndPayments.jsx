@@ -149,7 +149,7 @@ export function SubscriptionPlansPage() {
                 padding: 24,
                 display: 'flex',
                 flexDirection: 'column',
-                borderColor: p.is_recommended ? '#7c3aed' : isCurrent ? '#10b981' : undefined,
+                borderColor: p.is_recommended ? 'var(--brand-primary)' : isCurrent ? 'var(--success)' : undefined,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>

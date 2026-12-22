@@ -43,6 +43,9 @@ describe('Skillora UI & Auth', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(screen.getAllByText(/Continue as User/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Continue as Admin/i).length).toBeGreaterThan(0);
+    // Pricing MUST NOT appear to public visitors or on login/register pages
+    expect(screen.queryByText(/RECOMMENDED/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/₹19/)).not.toBeInTheDocument();
   });
 
   it('toggles password visibility with eye icon', () => {

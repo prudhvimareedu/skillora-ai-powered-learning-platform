@@ -13,10 +13,10 @@ export function AIToolsHub() {
   }, []);
 
   const tools = [
-    { key: 'chat', title: t('toolChatTitle'), desc: t('toolChatDesc'), to: '/dashboard/tools/chat', icon: MessageSquareCode, color: '#8b5cf6' },
-    { key: 'resume', title: t('toolResumeTitle'), desc: t('toolResumeDesc'), to: '/dashboard/tools/resume', icon: FileSearch, color: '#3b82f6' },
-    { key: 'summarizer', title: t('toolSummarizerTitle'), desc: t('toolSummarizerDesc'), to: '/dashboard/tools/summarizer', icon: FileText, color: '#06b6d4' },
-    { key: 'interview', title: t('toolInterviewTitle'), desc: t('toolInterviewDesc'), to: '/dashboard/tools/interview', icon: BrainCircuit, color: '#10b981' },
+    { key: 'chat', title: t('toolChatTitle'), desc: t('toolChatDesc'), to: '/dashboard/tools/chat', icon: MessageSquareCode, color: '#1e4d6b' },
+    { key: 'resume', title: t('toolResumeTitle'), desc: t('toolResumeDesc'), to: '/dashboard/tools/resume', icon: FileSearch, color: '#1f6f68' },
+    { key: 'summarizer', title: t('toolSummarizerTitle'), desc: t('toolSummarizerDesc'), to: '/dashboard/tools/summarizer', icon: FileText, color: '#5a627a' },
+    { key: 'interview', title: t('toolInterviewTitle'), desc: t('toolInterviewDesc'), to: '/dashboard/tools/interview', icon: BrainCircuit, color: '#9c732e' },
   ];
 
   return (

@@ -5,9 +5,11 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import hash_password
 from app.models.entities import (
+    ContactEnquiry,
     PlatformSettings,
     Role,
     SubscriptionPlan,
+    SupportRequest,
     User,
     UserProfile,
     UserSettings,
@@ -170,5 +172,48 @@ def seed_database(db: Session) -> None:
             db.flush()
             db.add(UserProfile(user_id=admin_user.id, onboarding_completed=True, job_title="Platform Administrator"))
             db.add(UserSettings(user_id=admin_user.id, theme="light", language="en"))
+
+    # 5. Idempotently backfill any legacy support_requests (contact/bug/feedback) into contact_enquiries
+    cat_map = {
+        "contact": "General Enquiry",
+        "bug": "Technical Support",
+        "feedback": "Feedback and Suggestions",
+    }
+    legacy_reqs = (
+        db.query(SupportRequest)
+        .filter(SupportRequest.category.in_(list(cat_map.keys())))
+        .all()
+    )
+    for sr in legacy_reqs:
+        exists = (
+            db.query(ContactEnquiry)
+            .filter(
+                ContactEnquiry.email == sr.email,
+                ContactEnquiry.subject == sr.subject,
+                ContactEnquiry.message == sr.message,
+            )
+            .first()
+        )
+        if not exists:
+            uid_suffix = f"{sr.id:04d}"
+            enq_uid = f"ENQ-LEG-{uid_suffix}"
+            if db.query(ContactEnquiry).filter(ContactEnquiry.enquiry_uid == enq_uid).first():
+                enq_uid = f"ENQ-{secrets.token_hex(4).upper()}"
+            db.add(
+                ContactEnquiry(
+                    enquiry_uid=enq_uid,
+                    user_id=sr.user_id,
+                    full_name=sr.name,
+                    email=sr.email,
+                    subject=sr.subject,
+                    category=cat_map.get(sr.category, "General Enquiry"),
+                    message=sr.message,
+                    status="Resolved" if sr.status == "resolved" else "New",
+                    priority="Medium",
+                    is_reviewed=sr.status == "resolved",
+                    admin_notes="",
+                    created_at=sr.created_at,
+                )
+            )
 
     db.commit()

@@ -30,7 +30,7 @@ import {
 import { api, getErrorMessage } from '../../services/api';
 import { CountUp } from '../../components/CountUp';
 
-const COLORS = ['#6366f1', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b'];
+const COLORS = ['#1e4d6b', '#1f6f68', '#5a627a', '#b68a3e', '#4c7ea0'];
 
 export function AdminOverview() {
   const [data, setData] = useState(null);
@@ -144,7 +144,7 @@ export function AdminOverview() {
                 <XAxis dataKey="label" stroke="var(--chart-tick)" fontSize={12} />
                 <YAxis stroke="var(--chart-tick)" fontSize={12} allowDecimals={false} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
-                <Line type="monotone" dataKey="users" stroke="#6366f1" strokeWidth={2.5} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="users" stroke="#1e4d6b" strokeWidth={2.5} dot={{ r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -159,7 +159,7 @@ export function AdminOverview() {
                 <XAxis dataKey="label" stroke="var(--chart-tick)" fontSize={12} />
                 <YAxis stroke="var(--chart-tick)" fontSize={12} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
-                <Area type="monotone" dataKey="revenue" stroke="#10b981" fill="rgba(16,185,129,0.22)" strokeWidth={2} />
+                <Area type="monotone" dataKey="revenue" stroke="#1f6f68" fill="rgba(31,111,104,0.18)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -190,7 +190,7 @@ export function AdminOverview() {
                 <XAxis dataKey="name" stroke="var(--chart-tick)" fontSize={12} />
                 <YAxis stroke="var(--chart-tick)" fontSize={12} allowDecimals={false} />
                 <Tooltip contentStyle={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 10 }} />
-                <Bar dataKey="count" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="count" fill="#1e4d6b" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

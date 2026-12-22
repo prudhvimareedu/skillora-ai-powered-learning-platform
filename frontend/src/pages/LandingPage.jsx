@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   BrainCircuit,
-  Check,
   CheckCircle2,
   ChevronDown,
   FileSearch,
@@ -63,7 +62,6 @@ const FAQS = [
 
 export function LandingPage() {
   const { user, settings, updatePreferences, platformConfig, showToast, t } = useApp();
-  const [plans, setPlans] = useState([]);
   const [openFaq, setOpenFaq] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeNav, setActiveNav] = useState('features');
@@ -81,10 +79,6 @@ export function LandingPage() {
   const [sending, setSending] = useState(false);
 
   useScrollReveal();
-
-  useEffect(() => {
-    api.get('/api/subscriptions/plans').then((res) => setPlans(res.data.plans || [])).catch(() => {});
-  }, []);
 
   // Pre-fill available name/email when authenticated (still editable)
   useEffect(() => {
@@ -146,10 +140,10 @@ export function LandingPage() {
   };
 
   const tools = [
-    { icon: MessageSquareCode, title: t('toolChatTitle'), desc: t('toolChatDesc'), color: '#7c3aed' },
-    { icon: FileSearch, title: t('toolResumeTitle'), desc: t('toolResumeDesc'), color: '#2563eb' },
-    { icon: FileText, title: t('toolSummarizerTitle'), desc: t('toolSummarizerDesc'), color: '#0891b2' },
-    { icon: BrainCircuit, title: t('toolInterviewTitle'), desc: t('toolInterviewDesc'), color: '#059669' },
+    { icon: MessageSquareCode, title: t('toolChatTitle'), desc: t('toolChatDesc'), color: '#1e4d6b' },
+    { icon: FileSearch, title: t('toolResumeTitle'), desc: t('toolResumeDesc'), color: '#1f6f68' },
+    { icon: FileText, title: t('toolSummarizerTitle'), desc: t('toolSummarizerDesc'), color: '#5a627a' },
+    { icon: BrainCircuit, title: t('toolInterviewTitle'), desc: t('toolInterviewDesc'), color: '#9c732e' },
   ];
 
   const features = [
@@ -163,7 +157,6 @@ export function LandingPage() {
   const navLinks = [
     ['features', 'Features'],
     ['tools', 'AI Tools'],
-    ['pricing', 'Pricing'],
     ['about', 'About'],
     ['faq', 'FAQ'],
     ['contact', 'Contact'],
@@ -429,57 +422,8 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* D. Subscription Plans */}
-      <section id="pricing" style={{ padding: '76px 0' }}>
-        <div className="container">
-          <div className="reveal" style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto 48px' }}>
-            <span className="badge badge-green" style={{ marginBottom: 12 }}>Simple Monthly Plans</span>
-            <h2 style={{ fontSize: '2.1rem', fontWeight: 800, marginBottom: 12 }}>
-              Start free, scale when you are ready
-            </h2>
-            <p className="muted">All paid plans last 30 days and use our simulated payment checkout (no real charges).</p>
-          </div>
-          <div className="grid-4">
-            {plans.map((p, i) => (
-              <div
-                key={p.code}
-                className={`glass-card card-interactive reveal delay-${(i % 3) + 1}`}
-                style={{
-                  padding: 24,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  borderColor: p.is_recommended ? '#7c3aed' : undefined,
-                  boxShadow: p.is_recommended ? '0 0 0 1px rgba(124,58,237,0.42), var(--shadow)' : undefined,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <h3 style={{ fontSize: '1.18rem' }}>{p.name}</h3>
-                  {p.is_recommended && <span className="badge badge-purple">RECOMMENDED</span>}
-                </div>
-                <div style={{ marginBottom: 12 }}>
-                  <span style={{ fontSize: '2.1rem', fontWeight: 800 }}>₹{Math.round(p.price_inr)}</span>
-                  <span className="subtle"> / month</span>
-                </div>
-                <p className="subtle" style={{ minHeight: 40, marginBottom: 18 }}>{p.description}</p>
-                <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 22px', display: 'flex', flexDirection: 'column', gap: 9, flex: 1 }}>
-                  {(p.features || []).map((feat) => (
-                    <li key={feat} style={{ display: 'flex', gap: 8, fontSize: '0.87rem', alignItems: 'flex-start' }}>
-                      <Check size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Link to="/register" className={`btn btn-block ${p.is_recommended ? 'btn-primary' : 'btn-secondary'}`}>
-                  Choose {p.name}
-                </Link>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* E. About Skillora */}
-      <section id="about" style={{ padding: '72px 0', background: 'var(--bg-elevated)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
+      {/* D. About Skillora */}
+      <section id="about" style={{ padding: '72px 0' }}>
         <div className="container">
           <div className="grid-2 reveal" style={{ gap: 40, alignItems: 'center' }}>
             <div>
@@ -517,8 +461,8 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* F. FAQ with Smooth CSS Accordion */}
-      <section id="faq" style={{ padding: '76px 0' }}>
+      {/* E. FAQ with Smooth CSS Accordion */}
+      <section id="faq" style={{ padding: '76px 0', background: 'var(--bg-elevated)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
         <div className="container reveal" style={{ maxWidth: 820 }}>
           <div style={{ textAlign: 'center', marginBottom: 40 }}>
             <span className="badge badge-blue" style={{ marginBottom: 12 }}>FAQ</span>
@@ -572,8 +516,8 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* G. Contact Enquiry Management Form & Footer */}
-      <section id="contact" style={{ padding: '72px 0', background: 'var(--bg-elevated)', borderTop: '1px solid var(--border)' }}>
+      {/* F. Contact Enquiry Management Form & Footer */}
+      <section id="contact" style={{ padding: '72px 0' }}>
         <div className="container reveal">
           <div className="grid-2" style={{ gap: 40, alignItems: 'start' }}>
             <div>
