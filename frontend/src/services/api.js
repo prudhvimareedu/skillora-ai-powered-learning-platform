@@ -37,56 +37,74 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-let isRefreshing = false;
-let waitQueue = [];
+let refreshPromise = null;
 
-const resolveQueue = (error, token = null) => {
-  waitQueue.forEach((p) => (error ? p.reject(error) : p.resolve(token)));
-  waitQueue = [];
-};
+function isAuthRejection(status) {
+  return status === 401 || status === 403;
+}
+
+/**
+ * Single-flight refresh helper shared by Axios, SSE streaming, and file downloads.
+ * Only clears stored tokens when the backend explicitly rejects the refresh session (401/403),
+ * never on transient Render cold-start 5xx errors or network blips.
+ */
+export async function refreshAccessToken() {
+  if (refreshPromise) return refreshPromise;
+  const refresh = tokenStorage.getRefresh();
+  if (!refresh) {
+    return null;
+  }
+
+  refreshPromise = axios
+    .post(
+      `${API_BASE_URL}/api/auth/refresh`,
+      { refresh_token: refresh },
+      { withCredentials: true }
+    )
+    .then((res) => {
+      const remember = Boolean(localStorage.getItem(REFRESH_KEY));
+      tokenStorage.setTokens(res.data.access_token, res.data.refresh_token, remember);
+      return res.data.access_token;
+    })
+    .catch((err) => {
+      if (isAuthRejection(err?.response?.status)) {
+        tokenStorage.clear();
+      }
+      throw err;
+    })
+    .finally(() => {
+      refreshPromise = null;
+    });
+
+  return refreshPromise;
+}
 
 api.interceptors.response.use(
   (resp) => resp,
   async (error) => {
     const original = error.config;
-    if (
-      error.response?.status === 401 &&
-      !original._retry &&
-      !original.url?.includes('/api/auth/login') &&
-      !original.url?.includes('/api/auth/admin/login') &&
-      !original.url?.includes('/api/auth/refresh')
-    ) {
-      const refresh = tokenStorage.getRefresh();
-      if (!refresh) {
-        return Promise.reject(error);
-      }
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          waitQueue.push({ resolve, reject });
-        }).then((newToken) => {
-          original.headers.Authorization = `Bearer ${newToken}`;
-          return api(original);
-        });
-      }
+    const url = original?.url || '';
+    const skipRefresh =
+      !original ||
+      original._retry ||
+      url.includes('/api/auth/login') ||
+      url.includes('/api/auth/admin/login') ||
+      url.includes('/api/auth/register') ||
+      url.includes('/api/auth/refresh') ||
+      url.includes('/api/auth/logout') ||
+      url.includes('/api/auth/forgot-password') ||
+      url.includes('/api/auth/reset-password');
+
+    if (error.response?.status === 401 && !skipRefresh && tokenStorage.getRefresh()) {
       original._retry = true;
-      isRefreshing = true;
       try {
-        const res = await axios.post(
-          `${API_BASE_URL}/api/auth/refresh`,
-          { refresh_token: refresh },
-          { withCredentials: true }
-        );
-        const remember = Boolean(localStorage.getItem(REFRESH_KEY));
-        tokenStorage.setTokens(res.data.access_token, res.data.refresh_token, remember);
-        resolveQueue(null, res.data.access_token);
-        original.headers.Authorization = `Bearer ${res.data.access_token}`;
+        const newToken = await refreshAccessToken();
+        if (!newToken) return Promise.reject(error);
+        original.headers = original.headers || {};
+        original.headers.Authorization = `Bearer ${newToken}`;
         return api(original);
       } catch (refreshErr) {
-        tokenStorage.clear();
-        resolveQueue(refreshErr, null);
         return Promise.reject(refreshErr);
-      } finally {
-        isRefreshing = false;
       }
     }
     return Promise.reject(error);
@@ -99,33 +117,89 @@ export function getErrorMessage(err, fallback = 'An unexpected error occurred.')
   if (Array.isArray(detail) && detail.length > 0) {
     return detail.map((d) => d.msg || String(d)).join(', ');
   }
+  if (err?.code === 'ERR_NETWORK' || err?.message === 'Network Error') {
+    return 'Unable to reach the Skillora server. It may be waking up — please wait a few seconds and retry.';
+  }
   return err?.message || fallback;
+}
+
+/**
+ * Fetch wrapper with Bearer Authorization, credentials, and one automatic 401 token refresh retry.
+ */
+export async function authenticatedFetch(path, options = {}) {
+  const makeRequest = (token) => {
+    const headers = new Headers(options.headers || {});
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+    });
+  };
+
+  let res = await makeRequest(tokenStorage.getAccess());
+  if (res.status === 401 && tokenStorage.getRefresh()) {
+    try {
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        res = await makeRequest(newToken);
+      }
+    } catch {
+      // Fall through and return original 401 or let caller surface error
+    }
+  }
+  return res;
+}
+
+async function parseFetchError(res, fallback) {
+  try {
+    const data = await res.json();
+    if (typeof data?.detail === 'string') return data.detail;
+  } catch {
+    // ignore non-JSON body
+  }
+  return fallback || `Request failed (HTTP ${res.status})`;
+}
+
+/**
+ * Download an authenticated file/export safely with automatic refresh and real error handling.
+ */
+export async function downloadAuthenticatedFile(path, fallbackFilename) {
+  const res = await authenticatedFetch(path, { method: 'GET' });
+  if (!res.ok) {
+    const msg = await parseFetchError(res, `Download failed (HTTP ${res.status}).`);
+    throw new Error(msg);
+  }
+  let filename = fallbackFilename;
+  const cd = res.headers.get('Content-Disposition') || '';
+  const match = cd.match(/filename\*?=(?:UTF-8''|")?([^";\r\n]+)"?/i);
+  if (match && match[1]) {
+    filename = decodeURIComponent(match[1].trim());
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 /**
  * Helper for SSE streaming endpoints (POST with FormData or JSON)
  */
 export async function streamSSE(path, { method = 'POST', body = null, onEvent }) {
-  const token = tokenStorage.getAccess();
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers,
-    body,
-    credentials: 'include',
-  });
+  const res = await authenticatedFetch(path, { method, body });
 
   if (!res.ok) {
-    let msg = `Request failed (HTTP ${res.status})`;
-    try {
-      const data = await res.json();
-      if (data?.detail) msg = data.detail;
-    } catch {
-      // ignore parse failure
-    }
+    const msg = await parseFetchError(res, `Request failed (HTTP ${res.status})`);
     throw new Error(msg);
+  }
+
+  if (!res.body) {
+    throw new Error('Streaming response body is unavailable in this browser.');
   }
 
   const reader = res.body.getReader();

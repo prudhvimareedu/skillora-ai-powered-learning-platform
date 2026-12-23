@@ -577,3 +577,106 @@ def test_password_reset_email_html_is_escaped_and_mobile_ready():
     assert 'name="viewport"' in sent_payload["html"]
     assert "https://skillora.example.com/reset-password?token=safe_tok-1" in sent_payload["text"]
 
+
+def test_production_hardening_oauth_cors_and_proxy_ratelimit(client, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.core.config import settings
+    from app.middleware.rate_limit import RateLimitMiddleware
+
+    # 1. Google OAuth rejects untrusted redirect_uri
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setattr(settings, "GOOGLE_REDIRECT_URI", "https://skillora.example.com/auth/google/callback")
+    monkeypatch.setattr(settings, "CORS_ORIGINS", "https://skillora.example.com")
+    bad_oauth = client.post(
+        "/api/auth/google/callback",
+        json={"code": "fake-code", "redirect_uri": "https://evil.example/auth/google/callback"},
+    )
+    assert bad_oauth.status_code == 400
+    assert "redirect URI" in bad_oauth.json()["detail"]
+
+    # 2. CORS exposes Content-Disposition header for cross-origin receipt/CSV downloads
+    from app.main import app as main_app
+    cors_mw = [m for m in main_app.user_middleware if "CORSMiddleware" in str(m.cls)]
+    assert cors_mw and "Content-Disposition" in cors_mw[0].kwargs.get("expose_headers", [])
+    allowed_origin = settings.cors_origins_list[0] if settings.cors_origins_list else "http://localhost:5173"
+    # Restore original CORS_ORIGINS for preflight check matching startup middleware
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "APP_ENV", "test")
+    allowed_origin = settings.cors_origins_list[0] if settings.cors_origins_list else "http://localhost:5173"
+    preflight = client.options(
+        "/api/payments/receipts/SKL-1/download",
+        headers={
+            "Origin": allowed_origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == allowed_origin
+
+    # 3. Duplicate guard on legacy /api/support/contact endpoint
+    dup_payload = {
+        "name": "Duplicate Guard",
+        "email": "dupguard@example.com",
+        "subject": "Repeated click test",
+        "category": "contact",
+        "message": "Ensuring repeated submits do not double-create enquiries.",
+    }
+    assert client.post("/api/support/contact", json=dup_payload).status_code == 200
+    assert client.post("/api/support/contact", json=dup_payload).status_code == 429
+
+    # 4. Proxy-aware RateLimitMiddleware isolates clients via X-Forwarded-For and skips OPTIONS
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    mini = FastAPI()
+    mini.add_middleware(RateLimitMiddleware, max_requests_per_minute=2)
+
+    @mini.get("/ping")
+    def ping():
+        return {"ok": True}
+
+    tc = TestClient(mini)
+    assert tc.get("/ping", headers={"X-Forwarded-For": "203.0.113.10"}).status_code == 200
+    assert tc.get("/ping", headers={"X-Forwarded-For": "203.0.113.10"}).status_code == 200
+    assert tc.get("/ping", headers={"X-Forwarded-For": "203.0.113.10"}).status_code == 429
+    # Different real client IP behind same proxy is NOT blocked
+    assert tc.get("/ping", headers={"X-Forwarded-For": "203.0.113.11"}).status_code == 200
+    # OPTIONS preflight is never rate-limited
+    assert tc.options("/ping", headers={"X-Forwarded-For": "203.0.113.10"}).status_code != 429
+
+
+def test_interview_next_question_failure_surfaces_error(client):
+    from app.services.gemini_service import GeminiServiceError
+
+    headers, _ = _register_and_login(client, email="ivfail@test.com")
+    with patch("app.api.ai_tools.generate_interview_question", return_value=("First question?", 10)):
+        start = client.post(
+            "/api/ai/interview/sessions",
+            data={"job_role": "Backend Engineer", "difficulty": "Medium", "total_questions": "3"},
+            headers=headers,
+        )
+    assert start.status_code == 201
+    sid = start.json()["id"]
+
+    with (
+        patch(
+            "app.api.ai_tools.evaluate_interview_answer",
+            return_value=({"score": 7, "summary": "Good", "strengths": [], "weaknesses": [], "improvement_suggestions": [], "ideal_answer_outline": ""}, 10),
+        ),
+        patch(
+            "app.api.ai_tools.generate_interview_question",
+            side_effect=GeminiServiceError("Temporary 503 overload", 503),
+        ),
+    ):
+        ans = client.post(
+            f"/api/ai/interview/sessions/{sid}/answer",
+            data={"answer": "I design resilient microservices with retries."},
+            headers=headers,
+        )
+    assert ans.status_code == 200
+    body = ans.json()
+    assert body["questions"][0]["score"] == 7
+    assert "next_question_error" in body
+    assert "Temporary 503 overload" in body["next_question_error"]
+

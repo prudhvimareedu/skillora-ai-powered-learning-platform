@@ -39,7 +39,7 @@ def is_gemini_configured() -> bool:
 def _require_key() -> str:
     if not is_gemini_configured():
         raise GeminiServiceError(
-            "Gemini API key is not configured on the server. Set GEMINI_API_KEY in backend/.env.",
+            "Gemini API key is not configured on the server. Set GEMINI_API_KEY in server environment variables (Render dashboard or backend/.env).",
             status_code=503,
         )
     return settings.GEMINI_API_KEY.strip()

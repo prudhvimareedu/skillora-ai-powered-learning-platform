@@ -11,22 +11,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { api, API_BASE_URL, getErrorMessage, tokenStorage } from '../../services/api';
+import { api, downloadAuthenticatedFile, getErrorMessage } from '../../services/api';
 
 async function downloadReceiptFile(txUid) {
-  const token = tokenStorage.getAccess();
-  const res = await fetch(`${API_BASE_URL}/api/payments/receipts/${encodeURIComponent(txUid)}/download`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    credentials: 'include',
-  });
-  if (!res.ok) throw new Error('Receipt download failed.');
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `skillora-receipt-${txUid}.txt`;
-  a.click();
-  URL.revokeObjectURL(url);
+  await downloadAuthenticatedFile(
+    `/api/payments/receipts/${encodeURIComponent(txUid)}/download`,
+    `skillora-receipt-${txUid}.txt`
+  );
 }
 
 export function SubscriptionPlansPage() {

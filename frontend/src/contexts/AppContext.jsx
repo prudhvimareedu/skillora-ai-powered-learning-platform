@@ -75,9 +75,12 @@ export function AppProvider({ children }) {
         setSettings((prev) => ({ ...prev, ...res.data.settings }));
       }
       return res.data;
-    } catch {
-      tokenStorage.clear();
-      setUser(null);
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        tokenStorage.clear();
+        setUser(null);
+      }
       return null;
     } finally {
       setAuthLoading(false);

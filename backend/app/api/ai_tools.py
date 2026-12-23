@@ -20,6 +20,7 @@ from app.models.entities import (
 from app.services.file_service import (
     ATTACHMENT_EXTENSIONS,
     RESUME_EXTENSIONS,
+    delete_stored_file,
     extract_text_from_bytes,
     read_stored_file_bytes,
     save_uploaded_file,
@@ -58,8 +59,13 @@ async def analyze_resume_endpoint(
         purpose="resume",
         allowed_extensions=RESUME_EXTENSIONS,
     )
-    resume_text = extract_text_from_bytes(content, uploaded.original_filename)
+    try:
+        resume_text = extract_text_from_bytes(content, uploaded.original_filename)
+    except HTTPException:
+        delete_stored_file(uploaded)
+        raise
     if len(resume_text.strip()) < 40:
+        delete_stored_file(uploaded)
         raise HTTPException(
             status_code=400,
             detail="Could not extract sufficient readable text from this resume. Please upload a text-based PDF or DOCX.",
@@ -466,6 +472,7 @@ async def submit_interview_answer(
     current_q.feedback_json = json.dumps(feedback)
     current_q.answered_at = utc_now()
 
+    next_question_error = None
     next_index = current_q.question_index + 1
     if next_index < s.total_questions:
         prev_questions = [
@@ -498,12 +505,15 @@ async def submit_interview_answer(
                 )
             )
             s.current_question_index = next_index
-        except GeminiServiceError:
-            # Evaluation already succeeded; allow completing or retrying
-            pass
+        except GeminiServiceError as exc:
+            # Evaluation already succeeded; surface error cleanly so user can finish or generate report
+            next_question_error = f"Your answer was saved and evaluated, but generating the next question failed: {exc.message}"
 
     db.commit()
-    return _serialize_interview_session(db, s)
+    result = _serialize_interview_session(db, s)
+    if next_question_error:
+        result["next_question_error"] = next_question_error
+    return result
 
 
 @interview_router.post("/sessions/{session_id}/complete")

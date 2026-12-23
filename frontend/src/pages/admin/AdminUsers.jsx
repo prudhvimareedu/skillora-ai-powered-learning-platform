@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { PasswordInput } from '../../components/PasswordInput';
-import { api, API_BASE_URL, getErrorMessage, tokenStorage } from '../../services/api';
+import { api, downloadAuthenticatedFile, getErrorMessage } from '../../services/api';
 
 export function AdminUsersPage() {
   const { showToast } = useApp();
@@ -69,18 +69,12 @@ export function AdminUsersPage() {
   };
 
   const exportCsv = async () => {
-    const token = tokenStorage.getAccess();
-    const res = await fetch(`${API_BASE_URL}/api/admin/users/export/csv`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'skillora-users.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      await downloadAuthenticatedFile('/api/admin/users/export/csv', 'skillora-users.csv');
+      showToast('Users CSV exported.', 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not export users CSV.'), 'error');
+    }
   };
 
   return (
