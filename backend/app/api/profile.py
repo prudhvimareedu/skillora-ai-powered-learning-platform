@@ -32,7 +32,11 @@ from app.models.entities import (
     UserNotification,
     UserProfile,
 )
-from app.services.email_service import send_email_verification_link, send_password_changed_email
+from app.services.email_service import (
+    SANDBOX_RESTRICTION_MESSAGE,
+    send_email_verification_link_with_result,
+    send_password_changed_email,
+)
 
 router = APIRouter(prefix="/api/profile", tags=["Profile"])
 
@@ -164,13 +168,15 @@ def request_email_change(
         {"token": raw_token},
         request_origin=request.headers.get("origin"),
     )
-    sent = send_email_verification_link(new_email, user.full_name, verify_link)
+    sent, status_code, _detail = send_email_verification_link_with_result(new_email, user.full_name, verify_link)
+    if sent:
+        msg = f"Verification link sent to {new_email}. Please click it to confirm your email change."
+    elif status_code == 403:
+        msg = f"Verification token created, but email was not delivered. {SANDBOX_RESTRICTION_MESSAGE}"
+    else:
+        msg = "Verification token created, but Resend email delivery could not send the email right now."
     return {
-        "message": (
-            f"Verification link sent to {new_email}. Please click it to confirm your email change."
-            if sent
-            else "Verification token created, but SMTP email delivery is not configured on the server."
-        ),
+        "message": msg,
         "email_sent": sent,
     }
 

@@ -28,8 +28,6 @@ services:
         sync: false
       - key: ADMIN_BOOTSTRAP_PASSWORD
         sync: false
-      - key: EMAIL_PROVIDER
-        value: auto
       - key: EMAIL_FROM_NAME
         value: Skillora
       - key: EMAIL_REPLY_TO
@@ -37,17 +35,9 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_FROM_EMAIL
-        sync: false
-      - key: SMTP_HOST
-        value: smtp.gmail.com
-      - key: SMTP_PORT
-        value: "465"
-      - key: SMTP_USE_SSL
-        value: "true"
-      - key: SMTP_SENDER_EMAIL
-        sync: false
-      - key: SMTP_APP_PASSWORD
-        sync: false
+        value: onboarding@resend.dev
+      - key: RESEND_TEST_EMAIL
+        value: prudhvimareedu89@gmail.com
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET

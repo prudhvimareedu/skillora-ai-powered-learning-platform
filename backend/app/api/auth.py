@@ -33,9 +33,12 @@ from app.models.entities import (
     UserSettings,
 )
 from app.services.email_service import (
+    SANDBOX_RESTRICTION_MESSAGE,
+    get_sandbox_test_email,
     is_email_configured,
+    is_resend_sandbox_mode,
     send_password_changed_email,
-    send_password_reset_email,
+    send_password_reset_email_with_result,
 )
 from app.services.subscription_service import assign_free_subscription, sync_user_subscription
 
@@ -456,15 +459,20 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
             {"token": raw_token},
             request_origin=request.headers.get("origin"),
         )
-        delivered = send_password_reset_email(user.email, user.full_name, reset_link)
+        delivered, status_code, _detail = send_password_reset_email_with_result(user.email, user.full_name, reset_link)
         if not delivered:
             # Remove undelivered token so stale links cannot remain active and never falsely report sent
             db.delete(token_rec)
             db.commit()
+            if status_code == 403:
+                raise HTTPException(status_code=503, detail=SANDBOX_RESTRICTION_MESSAGE)
             raise HTTPException(
                 status_code=502,
                 detail="We could not send the password reset email right now. Please try again later or contact support.",
             )
+    elif is_resend_sandbox_mode() and email != get_sandbox_test_email():
+        # Match sandbox HTTP 403 outcome for unregistered external emails to prevent account enumeration
+        raise HTTPException(status_code=503, detail=SANDBOX_RESTRICTION_MESSAGE)
 
     # Generic response prevents email enumeration when delivery is operational
     return {

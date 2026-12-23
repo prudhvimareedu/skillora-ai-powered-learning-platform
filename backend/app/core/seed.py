@@ -146,7 +146,7 @@ def seed_database(db: Session) -> None:
             PlatformSettings(
                 site_name="Skillora",
                 tagline="Learn. Improve. Achieve.",
-                support_email=settings.SMTP_SENDER_EMAIL or "prudhvimareedu89@gmail.com",
+                support_email=settings.EMAIL_REPLY_TO or settings.RESEND_TEST_EMAIL or "prudhvimareedu89@gmail.com",
                 maintenance_mode=False,
             )
         )

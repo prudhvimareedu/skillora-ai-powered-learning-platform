@@ -25,8 +25,10 @@ fly secrets set \
   GEMINI_MODEL="gemini-3.5-flash-lite" \
   ADMIN_BOOTSTRAP_EMAIL="your-admin@example.com" \
   ADMIN_BOOTSTRAP_PASSWORD="YOUR_STRONG_PASSWORD" \
-  SMTP_SENDER_EMAIL="prudhvimareedu89@gmail.com" \
-  SMTP_APP_PASSWORD="YOUR_GMAIL_APP_PASSWORD" \
+  RESEND_API_KEY="YOUR_RESEND_API_KEY" \
+  RESEND_FROM_EMAIL="onboarding@resend.dev" \
+  RESEND_TEST_EMAIL="prudhvimareedu89@gmail.com" \
+  EMAIL_FROM_NAME="Skillora" \
   GOOGLE_CLIENT_ID="YOUR_GOOGLE_CLIENT_ID" \
   GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET" \
   GOOGLE_REDIRECT_URI="https://your-app.pages.dev/auth/google/callback" \

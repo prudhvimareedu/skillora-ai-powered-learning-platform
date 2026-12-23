@@ -65,21 +65,12 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_FALLBACK_MODELS: str = "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-3.5-flash"
 
-    # Email delivery provider: "auto" (prefers Resend HTTPS API, falls back to SMTP), "resend", or "smtp"
-    EMAIL_PROVIDER: str = "auto"
+    # Resend HTTPS Email API (exclusive email delivery provider over HTTPS port 443)
     EMAIL_FROM_NAME: str = "Skillora"
     EMAIL_REPLY_TO: str = ""
-
-    # Resend HTTPS Email API (works over port 443 on Render Free where SMTP ports 25/465/587 are blocked)
     RESEND_API_KEY: str = ""
-    RESEND_FROM_EMAIL: str = ""
-
-    # Gmail SMTP (optional; works locally and on paid hosts that allow outbound ports 465/587)
-    SMTP_HOST: str = "smtp.gmail.com"
-    SMTP_PORT: int = 465
-    SMTP_USE_SSL: bool = True
-    SMTP_SENDER_EMAIL: str = "prudhvimareedu89@gmail.com"
-    SMTP_APP_PASSWORD: str = ""
+    RESEND_FROM_EMAIL: str = "onboarding@resend.dev"
+    RESEND_TEST_EMAIL: str = "prudhvimareedu89@gmail.com"
 
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""

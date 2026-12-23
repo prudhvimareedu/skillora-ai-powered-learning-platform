@@ -1,8 +1,5 @@
 import html as html_lib
 import logging
-import smtplib
-import ssl
-from email.message import EmailMessage
 from typing import Dict, Optional, Tuple
 
 import httpx
@@ -13,6 +10,27 @@ logger = logging.getLogger(__name__)
 
 RESEND_API_URL = "https://api.resend.com/emails"
 RESEND_DOMAINS_URL = "https://api.resend.com/domains"
+DEFAULT_RESEND_FROM_EMAIL = "onboarding@resend.dev"
+
+SANDBOX_RESTRICTION_MESSAGE = (
+    "Resend sandbox restriction: Emails can currently be sent only to your verified Resend account email. "
+    "Verify a custom sending domain to enable delivery to other recipients."
+)
+RESEND_AUTH_ERROR_MESSAGE = "Resend authentication failed. Please check the API key configuration."
+RESEND_TEST_SUCCESS_MESSAGE = "Test email sent successfully. Please check your inbox."
+RESEND_TEST_GENERIC_ERROR_MESSAGE = (
+    "Unable to send the test email. Please check the email service configuration and try again."
+)
+
+
+def _extract_email_address(raw_value: str) -> str:
+    clean = (raw_value or "").strip()
+    if "<" in clean and ">" in clean:
+        start = clean.rfind("<") + 1
+        end = clean.rfind(">")
+        if end > start:
+            return clean[start:end].strip()
+    return clean
 
 
 def _format_from_address(raw_email: str) -> str:
@@ -36,111 +54,70 @@ def is_resend_configured() -> bool:
     return bool((settings.RESEND_API_KEY or "").strip())
 
 
-def is_smtp_configured() -> bool:
-    return bool((settings.SMTP_SENDER_EMAIL or "").strip() and (settings.SMTP_APP_PASSWORD or "").strip())
+def is_email_configured() -> bool:
+    return is_resend_configured()
 
 
 def get_active_email_provider() -> str:
-    """Resolve active email transport.
-    - 'auto' (default): prefers Resend HTTPS API (port 443, never blocked on Render Free),
-      then falls back to SMTP if configured.
-    - 'resend': forces Resend HTTPS API.
-    - 'smtp': forces SMTP.
-    """
-    choice = (settings.EMAIL_PROVIDER or "auto").strip().lower()
-    if choice == "resend":
-        return "resend" if is_resend_configured() else "none"
-    if choice == "smtp":
-        return "smtp" if is_smtp_configured() else "none"
-    if is_resend_configured():
-        return "resend"
-    if is_smtp_configured():
-        return "smtp"
-    return "none"
+    """Return active email provider (Resend HTTPS API exclusively)."""
+    return "resend" if is_resend_configured() else "none"
 
 
-def is_email_configured() -> bool:
-    return get_active_email_provider() != "none"
+def get_sender_email() -> str:
+    configured = _extract_email_address(settings.RESEND_FROM_EMAIL)
+    return configured or DEFAULT_RESEND_FROM_EMAIL
 
 
-def _resend_from_address() -> str:
+def get_from_address() -> str:
     configured = (settings.RESEND_FROM_EMAIL or "").strip()
-    if configured:
-        return _format_from_address(configured)
-    return _format_from_address("onboarding@resend.dev")
+    return _format_from_address(configured or DEFAULT_RESEND_FROM_EMAIL)
+
+
+def get_sandbox_test_email() -> str:
+    return (settings.RESEND_TEST_EMAIL or "prudhvimareedu89@gmail.com").strip().lower()
+
+
+def is_resend_sandbox_mode() -> bool:
+    return get_sender_email().lower().endswith("@resend.dev")
 
 
 def _reply_to_address() -> Optional[str]:
-    val = (settings.EMAIL_REPLY_TO or settings.SMTP_SENDER_EMAIL or "").strip()
+    val = (settings.EMAIL_REPLY_TO or "").strip()
     return val or None
 
 
 def get_email_config_status() -> Dict:
-    choice = (settings.EMAIL_PROVIDER or "auto").strip().lower()
-    active = get_active_email_provider()
-    missing = []
+    configured = is_resend_configured()
+    sandbox_mode = is_resend_sandbox_mode()
+    sandbox_recipient = get_sandbox_test_email()
+    missing = [] if configured else ["RESEND_API_KEY"]
     warnings = []
-
-    if choice == "resend" and not is_resend_configured():
-        missing.append("RESEND_API_KEY")
-    elif choice == "smtp":
-        if not (settings.SMTP_SENDER_EMAIL or "").strip():
-            missing.append("SMTP_SENDER_EMAIL")
-        if not (settings.SMTP_APP_PASSWORD or "").strip():
-            missing.append("SMTP_APP_PASSWORD")
-    elif active == "none":
-        missing.extend(["RESEND_API_KEY"])
-
-    if active == "resend" and not (settings.RESEND_FROM_EMAIL or "").strip():
+    if sandbox_mode:
         warnings.append(
-            "RESEND_FROM_EMAIL is not set; using onboarding@resend.dev (Resend sandbox only delivers to your Resend account email until you verify a domain)."
+            f"Sandbox mode active ({get_sender_email()}): Resend can currently deliver emails only to {sandbox_recipient} "
+            "until a custom sending domain is verified in Resend."
         )
-    if active == "smtp" and settings.APP_ENV == "production":
-        warnings.append(
-            "Using SMTP in production. Render Free blocks outbound SMTP ports 25/465/587; switch to Resend HTTPS API (RESEND_API_KEY) on free hosting."
-        )
-
-    from_addr = (
-        _resend_from_address()
-        if active == "resend"
-        else (_format_from_address(settings.SMTP_SENDER_EMAIL) if active == "smtp" else "")
-    )
     return {
-        "provider_setting": choice,
-        "provider": active,
-        "configured": active != "none",
-        "resend_configured": is_resend_configured(),
-        "smtp_configured": is_smtp_configured(),
-        "from_address": from_addr,
+        "provider": "resend" if configured else "none",
+        "transport": "HTTPS (port 443)",
+        "configured": configured,
+        "resend_configured": configured,
+        "sender_email": get_sender_email(),
+        "from_address": get_from_address(),
         "reply_to": _reply_to_address(),
+        "sandbox_mode": sandbox_mode,
+        "sandbox_recipient": sandbox_recipient,
         "missing": missing,
         "warnings": warnings,
     }
 
 
-def _explain_smtp_error(exc: Exception) -> str:
-    msg = str(exc)
-    errno = getattr(exc, "errno", None)
-    if errno == 101 or "Network is unreachable" in msg or "timed out" in msg.lower():
-        return (
-            f"Outbound SMTP connection to {settings.SMTP_HOST}:{settings.SMTP_PORT} failed ({msg}). "
-            "Render Free blocks outbound SMTP ports 25, 465, and 587. "
-            "Configure RESEND_API_KEY (HTTPS port 443) for reliable delivery on Render."
-        )
-    if isinstance(exc, smtplib.SMTPAuthenticationError):
-        return (
-            f"SMTP authentication failed for {settings.SMTP_SENDER_EMAIL}. "
-            "Verify your 16-character Gmail App Password."
-        )
-    return f"SMTP error: {msg}"
-
-
-def _send_via_resend(to_email: str, subject: str, html_body: str, text_body: str = "") -> Tuple[bool, str]:
+def _send_via_resend(to_email: str, subject: str, html_body: str, text_body: str = "") -> Tuple[bool, Optional[int], str]:
     api_key = (settings.RESEND_API_KEY or "").strip()
     if not api_key:
-        return False, "RESEND_API_KEY is not configured on the server."
+        return False, None, "RESEND_API_KEY is not configured on the server."
 
-    from_addr = _resend_from_address()
+    from_addr = get_from_address()
     payload: Dict = {
         "from": from_addr,
         "to": [to_email.strip()],
@@ -164,10 +141,10 @@ def _send_via_resend(to_email: str, subject: str, html_body: str, text_body: str
             )
     except httpx.TimeoutException:
         logger.error("Resend API request timed out while sending '%s' to %s", subject, _mask_email(to_email))
-        return False, "Resend API timed out while attempting email delivery."
+        return False, None, RESEND_TEST_GENERIC_ERROR_MESSAGE
     except httpx.RequestError as exc:
-        logger.error("Resend network error while sending '%s' to %s: %s", subject, _mask_email(to_email), exc)
-        return False, f"Unable to reach Resend HTTPS API: {exc}"
+        logger.error("Resend HTTPS network error while sending '%s' to %s: %s", subject, _mask_email(to_email), exc)
+        return False, None, RESEND_TEST_GENERIC_ERROR_MESSAGE
 
     if resp.status_code in (200, 201):
         msg_id = ""
@@ -176,7 +153,7 @@ def _send_via_resend(to_email: str, subject: str, html_body: str, text_body: str
         except Exception:
             msg_id = ""
         logger.info("Resend email delivered to %s (subject='%s', id=%s)", _mask_email(to_email), subject, msg_id or "n/a")
-        return True, f"Email accepted by Resend API (id: {msg_id or 'ok'})."
+        return True, resp.status_code, f"Email accepted by Resend API (id: {msg_id or 'ok'})."
 
     detail = ""
     try:
@@ -192,179 +169,136 @@ def _send_via_resend(to_email: str, subject: str, html_body: str, text_body: str
         subject,
         detail[:200],
     )
-    if resp.status_code in (401, 403):
-        return False, f"Resend authentication or sender permission failed (HTTP {resp.status_code}): {detail or 'Verify RESEND_API_KEY and sender domain.'}"
+    if resp.status_code == 403 or "only send testing emails" in detail.lower():
+        return False, 403, SANDBOX_RESTRICTION_MESSAGE
+    if resp.status_code == 401:
+        return False, 401, RESEND_AUTH_ERROR_MESSAGE
     if resp.status_code == 422:
-        return False, f"Resend rejected the email payload (HTTP 422): {detail or 'Verify RESEND_FROM_EMAIL domain verification.'}"
+        return False, 422, f"Resend rejected the email payload (HTTP 422): {detail or 'Verify sender configuration.'}"
     if resp.status_code == 429:
-        return False, "Resend API rate limit reached. Please try again shortly."
-    return False, f"Resend API error (HTTP {resp.status_code}): {detail or 'Unknown error.'}"
+        return False, 429, "Resend API rate limit reached. Please try again shortly."
+    return False, resp.status_code, RESEND_TEST_GENERIC_ERROR_MESSAGE
 
 
-def _send_via_smtp(to_email: str, subject: str, html_body: str, text_body: str = "") -> Tuple[bool, str]:
-    if not is_smtp_configured():
-        return False, "SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD is not configured on the server."
-
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = _format_from_address(settings.SMTP_SENDER_EMAIL)
-    msg["To"] = to_email.strip()
-    reply_to = _reply_to_address()
-    if reply_to:
-        msg["Reply-To"] = reply_to
-    msg.set_content(text_body or "Please view this message in an HTML-compatible email client.")
-    msg.add_alternative(html_body, subtype="html")
-
-    try:
-        context = ssl.create_default_context()
-        if settings.SMTP_USE_SSL:
-            with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, context=context, timeout=15) as server:
-                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
-                server.starttls(context=context)
-                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
-                server.send_message(msg)
-        logger.info("SMTP email delivered to %s (subject='%s')", _mask_email(to_email), subject)
-        return True, f"Email delivered via SMTP ({settings.SMTP_HOST}:{settings.SMTP_PORT})."
-    except Exception as exc:
-        err = _explain_smtp_error(exc)
-        logger.error("Failed to send SMTP email to %s (subject='%s'): %s", _mask_email(to_email), subject, err)
-        return False, err
-
-
-def send_email_with_result(to_email: str, subject: str, html_body: str, text_body: str = "") -> Tuple[bool, str, str]:
-    """Send email via active provider and return (delivered_ok, provider_name, detail_message).
-    Never logs sensitive tokens, links, API keys, or passwords.
+def send_email_with_result(to_email: str, subject: str, html_body: str, text_body: str = "") -> Tuple[bool, Optional[int], str]:
+    """Send email exclusively via Resend HTTPS API.
+    Returns (delivered_ok, http_status_code, detail_message).
+    Never logs sensitive tokens, reset links, API keys, or unmasked emails.
     """
-    provider = get_active_email_provider()
-    if provider == "none":
-        msg = (
-            "No email provider is configured on the server. "
-            "Set RESEND_API_KEY (recommended for Render Free) or SMTP_SENDER_EMAIL + SMTP_APP_PASSWORD."
-        )
-        logger.warning("Email skipped (provider=none, to=%s, subject='%s')", _mask_email(to_email), subject)
-        return False, "none", msg
-
-    if provider == "resend":
-        ok, detail = _send_via_resend(to_email, subject, html_body, text_body)
-        return ok, "resend", detail
-
-    ok, detail = _send_via_smtp(to_email, subject, html_body, text_body)
-    return ok, "smtp", detail
+    if not is_resend_configured():
+        logger.warning("Email skipped (Resend not configured, to=%s, subject='%s')", _mask_email(to_email), subject)
+        return False, None, "RESEND_API_KEY is not configured on the server."
+    return _send_via_resend(to_email, subject, html_body, text_body)
 
 
 def send_email(to_email: str, subject: str, html_body: str, text_body: str = "") -> bool:
-    """Backwards-compatible helper returning True only when provider confirmed delivery."""
-    ok, _provider, _detail = send_email_with_result(to_email, subject, html_body, text_body)
+    """Backwards-compatible helper returning True only when Resend confirmed delivery."""
+    ok, _status, _detail = send_email_with_result(to_email, subject, html_body, text_body)
     return ok
 
 
-def verify_email_provider_connection(provider_override: Optional[str] = None) -> Dict:
-    """Test active email provider (or forced 'resend'/'smtp') without faking success."""
-    target = (provider_override or get_active_email_provider()).strip().lower()
-    if target == "none":
-        status = get_email_config_status()
+def verify_email_provider_connection() -> Dict:
+    """Verify Resend API configuration over HTTPS (port 443) without faking success."""
+    if not is_resend_configured():
         return {
             "ok": False,
             "provider": "none",
-            "message": (
-                "No email provider is configured. Set RESEND_API_KEY (recommended on Render Free) "
-                "or SMTP_SENDER_EMAIL + SMTP_APP_PASSWORD."
-            ),
-            "missing": status["missing"],
+            "transport": "HTTPS (port 443)",
+            "sender_email": get_sender_email(),
+            "from_address": get_from_address(),
+            "message": "RESEND_API_KEY is missing in server environment variables.",
+            "missing": ["RESEND_API_KEY"],
         }
 
-    if target == "resend":
-        api_key = (settings.RESEND_API_KEY or "").strip()
-        if not api_key:
-            return {"ok": False, "provider": "resend", "message": "RESEND_API_KEY is missing in server environment variables."}
-        try:
-            with httpx.Client(timeout=15.0) as client:
-                resp = client.get(RESEND_DOMAINS_URL, headers={"Authorization": f"Bearer {api_key}"})
-        except Exception as exc:
-            return {"ok": False, "provider": "resend", "message": f"Unable to reach Resend HTTPS API: {exc}"}
-
-        if resp.status_code == 200:
-            domains = []
-            try:
-                domains = resp.json().get("data") or []
-            except Exception:
-                domains = []
-            verified = [d for d in domains if str(d.get("status", "")).lower() == "verified"]
-            from_addr = _resend_from_address()
-            note = (
-                f" ({len(verified)} verified domain(s))"
-                if verified
-                else " (no custom verified domains yet — sandbox onboarding@resend.dev only sends to your Resend account email)"
-            )
-            return {
-                "ok": True,
-                "provider": "resend",
-                "from_address": from_addr,
-                "message": f"Resend API key verified over HTTPS{note}. From: {from_addr}.",
-            }
-
-        detail = ""
-        error_name = ""
-        try:
-            body = resp.json()
-            detail = str(body.get("message") or "")
-            error_name = str(body.get("name") or "")
-        except Exception:
-            detail = (resp.text or "")[:200]
-
-        # Resend "Sending access" restricted API keys cannot list domains — stay honest & prompt Send Test Email
-        if resp.status_code == 401 and "restricted" in f"{error_name} {detail}".lower():
-            return {
-                "ok": True,
-                "provider": "resend",
-                "from_address": _resend_from_address(),
-                "message": (
-                    "Resend API key is configured with sending-only permissions (cannot list domains). "
-                    f"From: {_resend_from_address()}. Click 'Send Test Email' to verify live delivery."
-                ),
-            }
+    api_key = (settings.RESEND_API_KEY or "").strip()
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(RESEND_DOMAINS_URL, headers={"Authorization": f"Bearer {api_key}"})
+    except Exception as exc:
+        logger.error("Resend HTTPS connection check failed: %s", exc)
         return {
             "ok": False,
             "provider": "resend",
-            "message": f"Resend API check failed (HTTP {resp.status_code}): {detail or 'Verify RESEND_API_KEY.'}",
+            "transport": "HTTPS (port 443)",
+            "sender_email": get_sender_email(),
+            "from_address": get_from_address(),
+            "message": RESEND_TEST_GENERIC_ERROR_MESSAGE,
         }
 
-    # SMTP connection test
-    if not is_smtp_configured():
-        return {
-            "ok": False,
-            "provider": "smtp",
-            "message": "SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD is missing in server environment variables.",
-        }
-    try:
-        context = ssl.create_default_context()
-        if settings.SMTP_USE_SSL:
-            with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, context=context, timeout=15) as server:
-                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
-        else:
-            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
-                server.starttls(context=context)
-                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
+    if resp.status_code == 200:
+        domains = []
+        try:
+            domains = resp.json().get("data") or []
+        except Exception:
+            domains = []
+        verified = [d for d in domains if str(d.get("status", "")).lower() == "verified"]
+        note = (
+            f" ({len(verified)} verified domain(s))"
+            if verified
+            else f" (sandbox mode — {get_sender_email()} delivers only to {get_sandbox_test_email()} until a custom domain is verified)"
+        )
         return {
             "ok": True,
-            "provider": "smtp",
-            "from_address": _format_from_address(settings.SMTP_SENDER_EMAIL),
-            "message": f"Gmail SMTP login succeeded for {settings.SMTP_SENDER_EMAIL} ({settings.SMTP_HOST}:{settings.SMTP_PORT}).",
+            "provider": "resend",
+            "transport": "HTTPS (port 443)",
+            "sender_email": get_sender_email(),
+            "from_address": get_from_address(),
+            "message": f"Resend API key verified over HTTPS{note}.",
         }
-    except Exception as exc:
+
+    detail = ""
+    error_name = ""
+    try:
+        body = resp.json()
+        detail = str(body.get("message") or "")
+        error_name = str(body.get("name") or "")
+    except Exception:
+        detail = (resp.text or "")[:200]
+
+    # Resend "Sending access" restricted API keys cannot list domains — stay honest & prompt Send Test Email
+    if resp.status_code == 401 and "restricted" in f"{error_name} {detail}".lower():
+        return {
+            "ok": True,
+            "provider": "resend",
+            "transport": "HTTPS (port 443)",
+            "sender_email": get_sender_email(),
+            "from_address": get_from_address(),
+            "message": (
+                "Resend API key is configured with sending-only permissions over HTTPS. "
+                f"Sender: {get_sender_email()}. Click 'Send Test Email' to verify delivery to {get_sandbox_test_email()}."
+            ),
+        }
+    if resp.status_code == 401:
         return {
             "ok": False,
-            "provider": "smtp",
-            "message": _explain_smtp_error(exc),
+            "provider": "resend",
+            "transport": "HTTPS (port 443)",
+            "sender_email": get_sender_email(),
+            "from_address": get_from_address(),
+            "message": RESEND_AUTH_ERROR_MESSAGE,
         }
+    if resp.status_code == 403:
+        return {
+            "ok": False,
+            "provider": "resend",
+            "transport": "HTTPS (port 443)",
+            "sender_email": get_sender_email(),
+            "from_address": get_from_address(),
+            "message": SANDBOX_RESTRICTION_MESSAGE,
+        }
+    return {
+        "ok": False,
+        "provider": "resend",
+        "transport": "HTTPS (port 443)",
+        "sender_email": get_sender_email(),
+        "from_address": get_from_address(),
+        "message": RESEND_TEST_GENERIC_ERROR_MESSAGE,
+    }
 
 
 def _wrap_html(title: str, body_html: str) -> str:
     safe_title = html_lib.escape(title)
-    safe_support = html_lib.escape(_reply_to_address() or settings.SMTP_SENDER_EMAIL or "support")
+    safe_support = html_lib.escape(_reply_to_address() or get_sandbox_test_email() or "support")
     return f"""
     <!DOCTYPE html>
     <html lang="en">
@@ -391,26 +325,38 @@ def _wrap_html(title: str, body_html: str) -> str:
     """
 
 
-def send_test_email(to_email: str, admin_name: str) -> Tuple[bool, str, str]:
+def send_test_email(admin_name: str = "Administrator", to_email: Optional[str] = None) -> Tuple[bool, Optional[int], str, str]:
+    """Send a test email via Resend HTTPS API to the configured sandbox account email."""
+    recipient = (to_email or get_sandbox_test_email()).strip().lower()
+    if not is_resend_configured():
+        return False, None, recipient, RESEND_TEST_GENERIC_ERROR_MESSAGE
+
     safe_name = html_lib.escape(admin_name or "Administrator")
-    provider = get_active_email_provider()
+    safe_sender = html_lib.escape(get_sender_email())
     html = _wrap_html(
         "Skillora Test Email",
         f"""
         <p style="margin:0 0 12px;">Hi {safe_name},</p>
-        <p style="margin:0 0 12px;">This test email confirms that Skillora email delivery is working properly in production.</p>
-        <p style="margin:0;font-size:13px;color:#94a3b8;">Active provider: <strong>{html_lib.escape(provider.upper())}</strong></p>
+        <p style="margin:0 0 12px;">This test email confirms that Skillora email delivery via <strong>Resend API (HTTPS)</strong> is working properly.</p>
+        <p style="margin:0;font-size:13px;color:#94a3b8;">Sender: <strong>{safe_sender}</strong></p>
         """,
     )
-    return send_email_with_result(
-        to_email,
+    ok, status_code, _detail = send_email_with_result(
+        recipient,
         "Skillora - Email Delivery Test",
         html,
-        f"Hi {admin_name or 'Administrator'},\n\nThis confirms Skillora email delivery is working via {provider.upper()}.\n",
+        f"Hi {admin_name or 'Administrator'},\n\nThis confirms Skillora email delivery is working via Resend API (HTTPS).\nSender: {get_sender_email()}\n",
     )
+    if ok:
+        return True, status_code, recipient, RESEND_TEST_SUCCESS_MESSAGE
+    if status_code == 403:
+        return False, 403, recipient, SANDBOX_RESTRICTION_MESSAGE
+    if status_code == 401:
+        return False, 401, recipient, RESEND_AUTH_ERROR_MESSAGE
+    return False, status_code, recipient, RESEND_TEST_GENERIC_ERROR_MESSAGE
 
 
-def send_password_reset_email(to_email: str, name: str, reset_link: str) -> bool:
+def _build_password_reset_messages(name: str, reset_link: str) -> Tuple[str, str]:
     safe_name = html_lib.escape(name or "there")
     safe_href = html_lib.escape(reset_link, quote=True)
     safe_text_link = html_lib.escape(reset_link)
@@ -432,12 +378,22 @@ def send_password_reset_email(to_email: str, name: str, reset_link: str) -> bool
         <p style="margin:0;font-size:13px;color:#94a3b8;">If you did not request a password reset, you can safely ignore this email.</p>
         """,
     )
-    return send_email(
-        to_email,
-        "Skillora - Reset Your Password",
-        html,
-        f"Hi {name or 'there'},\n\nReset your Skillora password by opening this link on any mobile or laptop (expires in {settings.PASSWORD_RESET_EXPIRE_MINUTES} minutes):\n{reset_link}\n\nIf you did not request this, you can safely ignore this email.\n",
+    text = (
+        f"Hi {name or 'there'},\n\nReset your Skillora password by opening this link on any mobile or laptop "
+        f"(expires in {settings.PASSWORD_RESET_EXPIRE_MINUTES} minutes):\n{reset_link}\n\n"
+        "If you did not request this, you can safely ignore this email.\n"
     )
+    return html, text
+
+
+def send_password_reset_email_with_result(to_email: str, name: str, reset_link: str) -> Tuple[bool, Optional[int], str]:
+    html, text = _build_password_reset_messages(name, reset_link)
+    return send_email_with_result(to_email, "Skillora - Reset Your Password", html, text)
+
+
+def send_password_reset_email(to_email: str, name: str, reset_link: str) -> bool:
+    html, text = _build_password_reset_messages(name, reset_link)
+    return send_email(to_email, "Skillora - Reset Your Password", html, text)
 
 
 def send_password_changed_email(to_email: str, name: str) -> bool:
@@ -458,7 +414,7 @@ def send_password_changed_email(to_email: str, name: str) -> bool:
     )
 
 
-def send_email_verification_link(to_email: str, name: str, verify_link: str) -> bool:
+def _build_email_verification_messages(to_email: str, name: str, verify_link: str) -> Tuple[str, str]:
     safe_name = html_lib.escape(name or "there")
     safe_email = html_lib.escape(to_email)
     safe_href = html_lib.escape(verify_link, quote=True)
@@ -479,12 +435,18 @@ def send_email_verification_link(to_email: str, name: str, verify_link: str) -> 
         </p>
         """,
     )
-    return send_email(
-        to_email,
-        "Skillora - Verify Your New Email Address",
-        html,
-        f"Hi {name or 'there'}, verify your new Skillora email here: {verify_link}",
-    )
+    text = f"Hi {name or 'there'}, verify your new Skillora email here: {verify_link}"
+    return html, text
+
+
+def send_email_verification_link_with_result(to_email: str, name: str, verify_link: str) -> Tuple[bool, Optional[int], str]:
+    html, text = _build_email_verification_messages(to_email, name, verify_link)
+    return send_email_with_result(to_email, "Skillora - Verify Your New Email Address", html, text)
+
+
+def send_email_verification_link(to_email: str, name: str, verify_link: str) -> bool:
+    html, text = _build_email_verification_messages(to_email, name, verify_link)
+    return send_email(to_email, "Skillora - Verify Your New Email Address", html, text)
 
 
 def send_subscription_notification(to_email: str, name: str, plan_name: str, expires_at_str: str) -> bool:
@@ -509,13 +471,12 @@ def send_subscription_notification(to_email: str, name: str, plan_name: str, exp
     )
 
 
-def send_enquiry_reply_email(
-    to_email: str,
+def _build_enquiry_reply_messages(
     recipient_name: str,
     enquiry_uid: str,
     original_subject: str,
     reply_text: str,
-) -> bool:
+) -> Tuple[str, str]:
     safe_name = html_lib.escape(recipient_name)
     safe_subject = html_lib.escape(original_subject)
     safe_reply = html_lib.escape(reply_text).replace("\n", "<br/>")
@@ -527,12 +488,30 @@ def send_enquiry_reply_email(
         <div style="margin:18px 0;padding:14px 16px;background:rgba(124,58,237,0.08);border-left:3px solid #7c3aed;border-radius:8px;color:#e2e8f0;">
           {safe_reply}
         </div>
-        <p style="font-size:12px;color:#94a3b8;">Reference ID: {enquiry_uid}</p>
+        <p style="font-size:12px;color:#94a3b8;">Reference ID: {html_lib.escape(enquiry_uid)}</p>
         """,
     )
-    return send_email(
-        to_email,
-        f"Re: {original_subject} [{enquiry_uid}]",
-        html,
-        f"Hi {recipient_name},\n\nResponse to your enquiry ({enquiry_uid}) - {original_subject}:\n\n{reply_text}\n",
-    )
+    text = f"Hi {recipient_name},\n\nResponse to your enquiry ({enquiry_uid}) - {original_subject}:\n\n{reply_text}\n"
+    return html, text
+
+
+def send_enquiry_reply_email_with_result(
+    to_email: str,
+    recipient_name: str,
+    enquiry_uid: str,
+    original_subject: str,
+    reply_text: str,
+) -> Tuple[bool, Optional[int], str]:
+    html, text = _build_enquiry_reply_messages(recipient_name, enquiry_uid, original_subject, reply_text)
+    return send_email_with_result(to_email, f"Re: {original_subject} [{enquiry_uid}]", html, text)
+
+
+def send_enquiry_reply_email(
+    to_email: str,
+    recipient_name: str,
+    enquiry_uid: str,
+    original_subject: str,
+    reply_text: str,
+) -> bool:
+    html, text = _build_enquiry_reply_messages(recipient_name, enquiry_uid, original_subject, reply_text)
+    return send_email(to_email, f"Re: {original_subject} [{enquiry_uid}]", html, text)

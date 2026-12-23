@@ -142,16 +142,33 @@ def test_admin_rbac_and_privacy_isolation(client):
 
 
 def test_forgot_password_no_enumeration(client):
+    from app.services.email_service import SANDBOX_RESTRICTION_MESSAGE
+
     _register_and_login(client)
+    # Custom-domain mode: identical 200 message for registered vs unregistered accounts
     with (
         patch("app.api.auth.is_email_configured", return_value=True),
-        patch("app.api.auth.send_password_reset_email", return_value=True),
+        patch("app.api.auth.is_resend_sandbox_mode", return_value=False),
+        patch("app.api.auth.send_password_reset_email_with_result", return_value=(True, 200, "ok")),
     ):
         r1 = client.post("/api/auth/forgot-password", json={"email": "learner@test.com"})
         r2 = client.post("/api/auth/forgot-password", json={"email": "nobody@test.com"})
     assert r1.status_code == 200
     assert r2.status_code == 200
     assert r1.json()["message"] == r2.json()["message"]
+
+    # Sandbox mode (onboarding@resend.dev): identical 503 sandbox message for registered vs unregistered external emails
+    with (
+        patch("app.api.auth.is_email_configured", return_value=True),
+        patch("app.api.auth.is_resend_sandbox_mode", return_value=True),
+        patch("app.api.auth.send_password_reset_email_with_result", return_value=(False, 403, SANDBOX_RESTRICTION_MESSAGE)),
+    ):
+        s1 = client.post("/api/auth/forgot-password", json={"email": "learner@test.com"})
+        s2 = client.post("/api/auth/forgot-password", json={"email": "nobody@test.com"})
+    assert s1.status_code == 503
+    assert s2.status_code == 503
+    assert s1.json()["detail"] == SANDBOX_RESTRICTION_MESSAGE
+    assert s1.json()["detail"] == s2.json()["detail"]
 
 
 def test_subscription_simulated_payment_and_expiry(client):
@@ -372,11 +389,12 @@ def test_contact_enquiry_full_lifecycle_and_security(client):
     assert upd.json()["is_reviewed"] is True
     assert "Internal note" in upd.json()["admin_notes"]
 
-    # 7. Admin reply tracks real email outcome (never lies when delivery fails)
+    # 7. Admin reply tracks real Resend API outcome and keeps reply saved on HTTP 403 sandbox restriction
+    from app.services.email_service import SANDBOX_RESTRICTION_MESSAGE
+
     with (
         patch("app.api.enquiries.is_email_configured", return_value=True),
-        patch("app.api.enquiries.get_active_email_provider", return_value="resend"),
-        patch("app.api.enquiries.send_enquiry_reply_email", return_value=True),
+        patch("app.api.enquiries.send_enquiry_reply_email_with_result", return_value=(True, 200, "ok")),
     ):
         rep_ok = client.post(
             f"/api/admin/enquiries/{u_enq_id}/reply",
@@ -385,21 +403,23 @@ def test_contact_enquiry_full_lifecycle_and_security(client):
         )
         assert rep_ok.status_code == 201
         assert rep_ok.json()["email_status"] == "sent"
+        assert rep_ok.json()["sandbox_restricted"] is False
         assert rep_ok.json()["enquiry"]["status"] == "In Progress"
 
     with (
         patch("app.api.enquiries.is_email_configured", return_value=True),
-        patch("app.api.enquiries.get_active_email_provider", return_value="resend"),
-        patch("app.api.enquiries.send_enquiry_reply_email", return_value=False),
+        patch("app.api.enquiries.send_enquiry_reply_email_with_result", return_value=(False, 403, SANDBOX_RESTRICTION_MESSAGE)),
     ):
         rep_fail = client.post(
             f"/api/admin/enquiries/{u_enq_id}/reply",
-            json={"reply_message": "Follow-up message when email fails.", "send_email": True},
+            json={"reply_message": "Follow-up saved even under Resend sandbox HTTP 403.", "send_email": True},
             headers=admin_headers,
         )
         assert rep_fail.status_code == 201
         assert rep_fail.json()["email_status"] == "failed"
-        assert "RESEND" in (rep_fail.json()["email_error"] or "")
+        assert rep_fail.json()["sandbox_restricted"] is True
+        assert rep_fail.json()["email_error"] == SANDBOX_RESTRICTION_MESSAGE
+        assert len(rep_fail.json()["enquiry"]["replies"]) == 2
 
     # Admin overview reflects remaining unread count (0 after both reviewed/replied)
     ov = client.get("/api/admin/overview", headers=admin_headers).json()
@@ -485,11 +505,11 @@ def test_password_reset_full_cross_device_lifecycle(client, monkeypatch):
     def fake_send_reset(to_email, name, reset_link):
         captured["to"] = to_email
         captured["link"] = reset_link
-        return True
+        return True, 200, "ok"
 
     with (
         patch("app.api.auth.is_email_configured", return_value=True),
-        patch("app.api.auth.send_password_reset_email", side_effect=fake_send_reset),
+        patch("app.api.auth.send_password_reset_email_with_result", side_effect=fake_send_reset),
         patch("app.api.auth.send_password_changed_email", return_value=True),
     ):
         # Request from laptop localhost + also test spoofed Origin does NOT poison link
@@ -857,49 +877,41 @@ def test_public_caches_invalidate_on_admin_updates(client):
     client.put(f"/api/admin/subscriptions/plans/{starter['id']}", json={**starter, "name": orig_name}, headers=admin_headers)
 
 
-def test_email_provider_selection_and_resend_api(monkeypatch):
+def test_resend_only_email_service_and_sandbox_messages(monkeypatch):
     from unittest.mock import MagicMock
     import httpx
     from app.core.config import settings
     from app.services import email_service
 
-    # 1. Provider selection rules
-    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "auto")
+    # 1. SMTP is completely absent from configuration and email service
+    assert not hasattr(settings, "SMTP_HOST")
+    assert not hasattr(settings, "SMTP_APP_PASSWORD")
+    assert not hasattr(settings, "EMAIL_PROVIDER")
+    assert not hasattr(email_service, "is_smtp_configured")
+    assert not hasattr(email_service, "_send_via_smtp")
+    assert not hasattr(email_service, "smtplib")
+
+    # 2. Resend-only configuration & sandbox detection
     monkeypatch.setattr(settings, "RESEND_API_KEY", "")
-    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "")
-    monkeypatch.setattr(settings, "SMTP_SENDER_EMAIL", "")
-    monkeypatch.setattr(settings, "SMTP_APP_PASSWORD", "")
+    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "onboarding@resend.dev")
+    monkeypatch.setattr(settings, "RESEND_TEST_EMAIL", "prudhvimareedu89@gmail.com")
     assert email_service.get_active_email_provider() == "none"
     assert email_service.is_email_configured() is False
-
-    monkeypatch.setattr(settings, "SMTP_SENDER_EMAIL", "sender@gmail.com")
-    monkeypatch.setattr(settings, "SMTP_APP_PASSWORD", "app-password-placeholder")
-    assert email_service.get_active_email_provider() == "smtp"
-    monkeypatch.setattr(settings, "APP_ENV", "production")
-    assert any("Render Free" in w for w in email_service.get_email_config_status()["warnings"])
+    assert email_service.is_resend_sandbox_mode() is True
+    assert email_service.get_email_config_status()["missing"] == ["RESEND_API_KEY"]
 
     monkeypatch.setattr(settings, "RESEND_API_KEY", "re_fake_test_key_000")
     assert email_service.get_active_email_provider() == "resend"
-    assert any("onboarding@resend.dev" in w for w in email_service.get_email_config_status()["warnings"])
+    assert email_service.is_email_configured() is True
+    sandbox_status = email_service.get_email_config_status()
+    assert sandbox_status["transport"] == "HTTPS (port 443)"
+    assert sandbox_status["sender_email"] == "onboarding@resend.dev"
+    assert sandbox_status["sandbox_mode"] is True
+    assert sandbox_status["sandbox_recipient"] == "prudhvimareedu89@gmail.com"
+    assert any("onboarding@resend.dev" in w for w in sandbox_status["warnings"])
 
-    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "noreply@skillora.example")
-    status_ok = email_service.get_email_config_status()
-    assert status_ok["warnings"] == []
-    assert "noreply@skillora.example" in status_ok["from_address"]
-
-    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "smtp")
-    assert email_service.get_active_email_provider() == "smtp"
-
-    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
-    monkeypatch.setattr(settings, "RESEND_API_KEY", "")
-    assert email_service.get_active_email_provider() == "none"
-
-    # 2. Resend HTTPS payload & success/error handling
-    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "auto")
-    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_fake_test_key_000")
-    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "noreply@skillora.example")
+    # 3. Resend HTTPS payload & exact success/403/401/error handling
     monkeypatch.setattr(settings, "EMAIL_REPLY_TO", "support@skillora.example")
-
     captured = {}
 
     def make_client_cm(post_resp=None, get_resp=None, post_exc=None):
@@ -923,71 +935,79 @@ def test_email_provider_selection_and_resend_api(monkeypatch):
     ok_resp = MagicMock(status_code=200)
     ok_resp.json.return_value = {"id": "msg_123"}
     with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(post_resp=ok_resp)):
-        ok, detail = email_service._send_via_resend("user@example.com", "Test Subject", "<p>Hi</p>", "Hi")
+        ok, code, recipient, msg = email_service.send_test_email("Skillora Admin")
     assert ok is True
-    assert "msg_123" in detail
+    assert code == 200
+    assert recipient == "prudhvimareedu89@gmail.com"
+    assert msg == email_service.RESEND_TEST_SUCCESS_MESSAGE
     assert captured["url"] == email_service.RESEND_API_URL
     assert captured["headers"]["Authorization"] == "Bearer re_fake_test_key_000"
-    assert captured["json"]["to"] == ["user@example.com"]
+    assert captured["json"]["to"] == ["prudhvimareedu89@gmail.com"]
     assert captured["json"]["reply_to"] == "support@skillora.example"
-    assert "noreply@skillora.example" in captured["json"]["from"]
+    assert "onboarding@resend.dev" in captured["json"]["from"]
 
-    err_422 = MagicMock(status_code=422, text="domain not verified")
-    err_422.json.return_value = {"message": "You can only send testing emails to your own email address."}
-    with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(post_resp=err_422)):
-        ok, detail = email_service._send_via_resend("other@example.com", "Test", "<p>Hi</p>", "Hi")
+    err_403 = MagicMock(status_code=403, text="sandbox restricted")
+    err_403.json.return_value = {"message": "You can only send testing emails to your own email address."}
+    with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(post_resp=err_403)):
+        ok, code, _rec, msg = email_service.send_test_email("Skillora Admin")
     assert ok is False
-    assert "422" in detail
+    assert code == 403
+    assert msg == email_service.SANDBOX_RESTRICTION_MESSAGE
+
+    err_422_sandbox = MagicMock(status_code=422, text="testing only")
+    err_422_sandbox.json.return_value = {"message": "You can only send testing emails to your own email address."}
+    with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(post_resp=err_422_sandbox)):
+        ok, code, msg = email_service._send_via_resend("other@example.com", "Test", "<p>Hi</p>", "Hi")
+    assert ok is False
+    assert code == 403
+    assert msg == email_service.SANDBOX_RESTRICTION_MESSAGE
 
     err_401 = MagicMock(status_code=401, text="invalid key")
     err_401.json.return_value = {"message": "API key is invalid"}
     with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(post_resp=err_401)):
-        ok, detail = email_service._send_via_resend("other@example.com", "Test", "<p>Hi</p>", "Hi")
+        ok, code, _rec, msg = email_service.send_test_email("Skillora Admin")
     assert ok is False
-    assert "401" in detail
+    assert code == 401
+    assert msg == email_service.RESEND_AUTH_ERROR_MESSAGE
 
     with patch(
         "app.services.email_service.httpx.Client",
         return_value=make_client_cm(post_exc=httpx.TimeoutException("timeout")),
     ):
-        ok, detail = email_service._send_via_resend("other@example.com", "Test", "<p>Hi</p>", "Hi")
+        ok, code, _rec, msg = email_service.send_test_email("Skillora Admin")
     assert ok is False
-    assert "timed out" in detail.lower()
+    assert code is None
+    assert msg == email_service.RESEND_TEST_GENERIC_ERROR_MESSAGE
 
-    # 3. SMTP Errno 101 explanation identifies Render port blocking (does not blame Gmail password)
-    explained = email_service._explain_smtp_error(OSError(101, "Network is unreachable"))
-    assert "Render Free" in explained
-    assert "RESEND_API_KEY" in explained
-    assert "App Password" not in explained
-
-    # 4. verify_email_provider_connection('resend') covers verified domain, sandbox, restricted key, invalid key
+    # 4. verify_email_provider_connection covers verified domain, sandbox, restricted key, invalid key
     dom_ok = MagicMock(status_code=200)
     dom_ok.json.return_value = {"data": [{"name": "skillora.example", "status": "verified"}]}
     with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(get_resp=dom_ok)):
-        res = email_service.verify_email_provider_connection("resend")
+        res = email_service.verify_email_provider_connection()
     assert res["ok"] is True
     assert "1 verified domain" in res["message"]
 
     dom_empty = MagicMock(status_code=200)
     dom_empty.json.return_value = {"data": []}
     with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(get_resp=dom_empty)):
-        res = email_service.verify_email_provider_connection("resend")
+        res = email_service.verify_email_provider_connection()
     assert res["ok"] is True
     assert "onboarding@resend.dev" in res["message"]
+    assert "prudhvimareedu89@gmail.com" in res["message"]
 
     dom_restricted = MagicMock(status_code=401, text="restricted")
     dom_restricted.json.return_value = {"name": "restricted_api_key", "message": "This API key is restricted to only send emails"}
     with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(get_resp=dom_restricted)):
-        res = email_service.verify_email_provider_connection("resend")
+        res = email_service.verify_email_provider_connection()
     assert res["ok"] is True
     assert "sending-only" in res["message"].lower()
 
     dom_bad = MagicMock(status_code=401, text="invalid")
     dom_bad.json.return_value = {"name": "validation_error", "message": "API key is invalid"}
     with patch("app.services.email_service.httpx.Client", return_value=make_client_cm(get_resp=dom_bad)):
-        res = email_service.verify_email_provider_connection("resend")
+        res = email_service.verify_email_provider_connection()
     assert res["ok"] is False
-    assert "401" in res["message"]
+    assert res["message"] == email_service.RESEND_AUTH_ERROR_MESSAGE
 
 
 def test_forgot_password_honest_errors_and_no_secret_logging(client, monkeypatch, caplog):
@@ -999,7 +1019,7 @@ def test_forgot_password_honest_errors_and_no_secret_logging(client, monkeypatch
 
     _register_and_login(client, email="honestreset@test.com")
 
-    # 1. Unconfigured provider returns 503 and creates NO token rows
+    # 1. Unconfigured Resend API returns 503 and creates NO token rows
     with patch("app.api.auth.is_email_configured", return_value=False):
         r_exist = client.post("/api/auth/forgot-password", json={"email": "honestreset@test.com"})
         r_miss = client.post("/api/auth/forgot-password", json={"email": "nobody@test.com"})
@@ -1009,10 +1029,28 @@ def test_forgot_password_honest_errors_and_no_secret_logging(client, monkeypatch
     assert db.query(PasswordResetToken).count() == 0
     db.close()
 
-    # 2. Configured provider that fails delivery returns 502 and deletes undelivered token
+    # 2. HTTP 403 sandbox restriction returns 503 with exact message & deletes undelivered token
     with (
         patch("app.api.auth.is_email_configured", return_value=True),
-        patch("app.api.auth.send_password_reset_email", return_value=False),
+        patch("app.api.auth.is_resend_sandbox_mode", return_value=True),
+        patch(
+            "app.api.auth.send_password_reset_email_with_result",
+            return_value=(False, 403, email_service.SANDBOX_RESTRICTION_MESSAGE),
+        ),
+    ):
+        r_403 = client.post("/api/auth/forgot-password", json={"email": "honestreset@test.com"})
+    assert r_403.status_code == 503
+    assert r_403.json()["detail"] == email_service.SANDBOX_RESTRICTION_MESSAGE
+    assert "token" not in r_403.text.lower()
+    db = TestingSessionLocal()
+    assert db.query(PasswordResetToken).count() == 0
+    db.close()
+
+    # 3. Other delivery failures return 502 and delete undelivered token
+    with (
+        patch("app.api.auth.is_email_configured", return_value=True),
+        patch("app.api.auth.is_resend_sandbox_mode", return_value=False),
+        patch("app.api.auth.send_password_reset_email_with_result", return_value=(False, 500, "API error")),
     ):
         r_fail = client.post("/api/auth/forgot-password", json={"email": "honestreset@test.com"})
     assert r_fail.status_code == 502
@@ -1020,11 +1058,10 @@ def test_forgot_password_honest_errors_and_no_secret_logging(client, monkeypatch
     assert db.query(PasswordResetToken).count() == 0
     db.close()
 
-    # 3. Logs never contain raw reset token, full reset link, or Resend API key
+    # 4. Logs never contain raw reset token, full reset link, API key, or unmasked email
     fake_api_key = "re_super_secret_do_not_log_999"
     fake_token = "tok_super_secret_reset_value_xyz"
     fake_link = f"https://skillora.example.com/reset-password?token={fake_token}"
-    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
     monkeypatch.setattr(settings, "RESEND_API_KEY", fake_api_key)
     ok_resp = MagicMock(status_code=201)
     ok_resp.json.return_value = {"id": "msg_safe"}
@@ -1048,63 +1085,94 @@ def test_forgot_password_honest_errors_and_no_secret_logging(client, monkeypatch
 def test_admin_email_diagnostics_and_send_reset(client, monkeypatch):
     from app.core.config import settings
     from app.models.entities import PasswordResetToken
+    from app.services.email_service import (
+        RESEND_AUTH_ERROR_MESSAGE,
+        RESEND_TEST_SUCCESS_MESSAGE,
+        SANDBOX_RESTRICTION_MESSAGE,
+    )
 
     _headers, reg = _register_and_login(client, email="admreset@test.com")
     user_id = reg["user"]["id"]
     admin_headers = _login_admin(client)
 
-    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "auto")
     monkeypatch.setattr(settings, "RESEND_API_KEY", "re_diag_test_000")
-    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "")
-    monkeypatch.setattr(settings, "SMTP_SENDER_EMAIL", "admin-smtp@gmail.com")
-    monkeypatch.setattr(settings, "SMTP_APP_PASSWORD", "app-pw-placeholder")
+    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "onboarding@resend.dev")
+    monkeypatch.setattr(settings, "RESEND_TEST_EMAIL", "prudhvimareedu89@gmail.com")
 
-    # 1. System health exposes active email provider alongside smtp_configured
+    # 1. System health exposes Resend HTTPS sandbox metadata with NO SMTP fields
     health = client.get("/api/admin/settings/system-health", headers=admin_headers)
     assert health.status_code == 200
     body = health.json()
     assert body["email_configured"] is True
     assert body["email_provider"] == "resend"
+    assert body["email_transport"] == "HTTPS (port 443)"
+    assert body["email_sender"] == "onboarding@resend.dev"
+    assert body["email_sandbox_mode"] is True
+    assert body["email_sandbox_recipient"] == "prudhvimareedu89@gmail.com"
     assert body["resend_configured"] is True
-    assert body["smtp_configured"] is True
-    assert len(body["email_warnings"]) >= 1
+    assert "smtp_configured" not in body
+    assert "smtp_sender_email" not in body
 
-    # 2. test-email delegates to active provider check
+    # 2. SMTP test endpoint is completely removed
+    ts = client.post("/api/admin/settings/test-smtp", headers=admin_headers)
+    assert ts.status_code in (404, 405)
+
+    # 3. test-email delegates to Resend HTTPS check
     with patch("app.api.admin.verify_email_provider_connection", return_value={"ok": True, "provider": "resend", "message": "Verified"}):
         te = client.post("/api/admin/settings/test-email", headers=admin_headers)
     assert te.status_code == 200
     assert te.json()["ok"] is True
     assert te.json()["provider"] == "resend"
 
-    # 3. send-test-email reports honest success and failure
-    with patch("app.api.admin.send_test_email", return_value=(True, "resend", "Accepted")):
+    # 4. send-test-email targets prudhvimareedu89@gmail.com and reports exact messages
+    with patch(
+        "app.api.admin.send_test_email",
+        return_value=(True, 200, "prudhvimareedu89@gmail.com", RESEND_TEST_SUCCESS_MESSAGE),
+    ):
         ste_ok = client.post("/api/admin/settings/send-test-email", headers=admin_headers)
     assert ste_ok.status_code == 200
     assert ste_ok.json()["ok"] is True
+    assert ste_ok.json()["recipient"] == "prudhvimareedu89@gmail.com"
+    assert ste_ok.json()["message"] == RESEND_TEST_SUCCESS_MESSAGE
 
-    with patch("app.api.admin.send_test_email", return_value=(False, "resend", "HTTP 403 domain unverified")):
-        ste_fail = client.post("/api/admin/settings/send-test-email", headers=admin_headers)
-    assert ste_fail.status_code == 200
-    assert ste_fail.json()["ok"] is False
-    assert "403" in ste_fail.json()["message"]
+    with patch(
+        "app.api.admin.send_test_email",
+        return_value=(False, 403, "prudhvimareedu89@gmail.com", SANDBOX_RESTRICTION_MESSAGE),
+    ):
+        ste_403 = client.post("/api/admin/settings/send-test-email", headers=admin_headers)
+    assert ste_403.status_code == 200
+    assert ste_403.json()["ok"] is False
+    assert ste_403.json()["status_code"] == 403
+    assert ste_403.json()["message"] == SANDBOX_RESTRICTION_MESSAGE
 
-    # 4. test-smtp reports Render port block explanation honestly
-    with patch("app.services.email_service.smtplib.SMTP_SSL", side_effect=OSError(101, "Network is unreachable")):
-        ts = client.post("/api/admin/settings/test-smtp", headers=admin_headers)
-    assert ts.status_code == 200
-    assert ts.json()["ok"] is False
-    assert "Render Free" in ts.json()["message"]
-    assert "RESEND_API_KEY" in ts.json()["message"]
+    with patch(
+        "app.api.admin.send_test_email",
+        return_value=(False, 401, "prudhvimareedu89@gmail.com", RESEND_AUTH_ERROR_MESSAGE),
+    ):
+        ste_401 = client.post("/api/admin/settings/send-test-email", headers=admin_headers)
+    assert ste_401.status_code == 200
+    assert ste_401.json()["ok"] is False
+    assert ste_401.json()["message"] == RESEND_AUTH_ERROR_MESSAGE
 
-    # 5. admin send-reset: 503 when unconfigured, 502 + token cleanup on failure, 200 on success
+    # 5. admin send-reset: 503 unconfigured, 503 sandbox 403 + token cleanup, 502 error + cleanup, 200 success
     with patch("app.api.admin.is_email_configured", return_value=False):
         r503 = client.post(f"/api/admin/users/{user_id}/send-reset", headers=admin_headers)
     assert r503.status_code == 503
 
     with (
         patch("app.api.admin.is_email_configured", return_value=True),
-        patch("app.api.admin.get_active_email_provider", return_value="resend"),
-        patch("app.api.admin.send_password_reset_email", return_value=False),
+        patch("app.api.admin.send_password_reset_email_with_result", return_value=(False, 403, SANDBOX_RESTRICTION_MESSAGE)),
+    ):
+        r403 = client.post(f"/api/admin/users/{user_id}/send-reset", headers=admin_headers)
+    assert r403.status_code == 503
+    assert r403.json()["detail"] == SANDBOX_RESTRICTION_MESSAGE
+    db = TestingSessionLocal()
+    assert db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user_id).count() == 0
+    db.close()
+
+    with (
+        patch("app.api.admin.is_email_configured", return_value=True),
+        patch("app.api.admin.send_password_reset_email_with_result", return_value=(False, 500, "Resend error")),
     ):
         r502 = client.post(f"/api/admin/users/{user_id}/send-reset", headers=admin_headers)
     assert r502.status_code == 502
@@ -1114,8 +1182,7 @@ def test_admin_email_diagnostics_and_send_reset(client, monkeypatch):
 
     with (
         patch("app.api.admin.is_email_configured", return_value=True),
-        patch("app.api.admin.get_active_email_provider", return_value="resend"),
-        patch("app.api.admin.send_password_reset_email", return_value=True),
+        patch("app.api.admin.send_password_reset_email_with_result", return_value=(True, 200, "ok")),
     ):
         r200 = client.post(f"/api/admin/users/{user_id}/send-reset", headers=admin_headers)
     assert r200.status_code == 200

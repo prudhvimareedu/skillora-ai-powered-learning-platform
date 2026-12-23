@@ -285,84 +285,67 @@ export function AdminSettingsPage() {
                   </div>
                 )}
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span>
-                    Email Delivery (
-                    {health.email_provider === 'resend'
-                      ? 'Resend API (HTTPS)'
-                      : health.email_provider === 'smtp'
-                        ? 'Gmail SMTP'
-                        : 'Not Configured'}
-                    )
-                  </span>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    {statusBadge(health.email_configured, 'Configured')}
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={Boolean(testingKey)}
-                      onClick={() => runIntegrationTest('email', '/api/admin/settings/test-email')}
-                    >
-                      {testingKey === 'email' ? 'Checking...' : 'Check'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={Boolean(testingKey)}
-                      onClick={() => runIntegrationTest('send-test-email', '/api/admin/settings/send-test-email')}
-                    >
-                      {testingKey === 'send-test-email' ? 'Sending...' : 'Send Test Email'}
-                    </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span><strong>Email Delivery</strong></span>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      {statusBadge(health.resend_configured ?? health.email_configured, 'Configured')}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={Boolean(testingKey)}
+                        onClick={() => runIntegrationTest('email', '/api/admin/settings/test-email')}
+                      >
+                        {testingKey === 'email' ? 'Checking...' : 'Check'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={Boolean(testingKey)}
+                        onClick={() => runIntegrationTest('send-test-email', '/api/admin/settings/send-test-email')}
+                      >
+                        {testingKey === 'send-test-email' ? 'Sending...' : 'Send Test Email'}
+                      </button>
+                    </div>
                   </div>
+                  <div className="subtle" style={{ fontSize: '0.8rem', display: 'grid', gap: 3 }}>
+                    <div>Provider: <strong>Resend API</strong></div>
+                    <div>Delivery Transport: <strong>{health.email_transport || 'HTTPS (port 443)'}</strong></div>
+                    <div>API Key: <strong>{health.resend_configured ?? health.email_configured ? 'Configured' : 'Not Configured'}</strong></div>
+                    <div>Sender: <code>{health.email_sender || health.email_from || 'onboarding@resend.dev'}</code></div>
+                    <div>Test Recipient: <code>{health.email_sandbox_recipient || 'prudhvimareedu89@gmail.com'}</code></div>
+                  </div>
+                  {health.email_sandbox_mode && (
+                    <div className="alert alert-warning" style={{ fontSize: '0.78rem', margin: '2px 0 0', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                      <span>
+                        <strong>Sandbox mode:</strong> Delivery is currently restricted to your verified Resend account email (<code>{health.email_sandbox_recipient || 'prudhvimareedu89@gmail.com'}</code>).
+                      </span>
+                      <span>Verify a custom sending domain in Resend to enable delivery to other recipients.</span>
+                    </div>
+                  )}
+                  {testResults.email && (
+                    <div
+                      className={`alert ${testResults.email.ok ? 'alert-success' : 'alert-warning'}`}
+                      style={{ fontSize: '0.78rem', margin: '2px 0 0', padding: '8px 10px' }}
+                    >
+                      <span>{testResults.email.message}</span>
+                    </div>
+                  )}
+                  {testResults['send-test-email'] && (
+                    <div
+                      className={`alert ${testResults['send-test-email'].ok ? 'alert-success' : testResults['send-test-email'].status_code === 403 ? 'alert-warning' : 'alert-danger'}`}
+                      style={{ fontSize: '0.78rem', margin: '2px 0 0', padding: '8px 10px' }}
+                    >
+                      <span>{testResults['send-test-email'].message}</span>
+                    </div>
+                  )}
+                  {health.email_missing?.length > 0 && (
+                    <div className="alert alert-warning" style={{ fontSize: '0.78rem', margin: '2px 0 0', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                      <span>Missing server env var: <code>{health.email_missing.join(', ')}</code></span>
+                      <span>Set <code>RESEND_API_KEY</code> in Render environment variables and redeploy.</span>
+                    </div>
+                  )}
                 </div>
-                {health.email_from && (
-                  <div className="subtle" style={{ fontSize: '0.76rem' }}>
-                    From: <code>{health.email_from}</code>
-                  </div>
-                )}
-                {testResults.email && (
-                  <div className="subtle" style={{ fontSize: '0.78rem', color: testResults.email.ok ? '#34d399' : '#fbbf24' }}>
-                    {testResults.email.message}
-                  </div>
-                )}
-                {testResults['send-test-email'] && (
-                  <div className="subtle" style={{ fontSize: '0.78rem', color: testResults['send-test-email'].ok ? '#34d399' : '#fbbf24' }}>
-                    {testResults['send-test-email'].message}
-                  </div>
-                )}
-                {health.email_missing?.length > 0 && (
-                  <div className="alert alert-warning" style={{ fontSize: '0.78rem', margin: '4px 0 0', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-                    <span>Missing server env vars: <code>{health.email_missing.join(', ')}</code></span>
-                    <span>Set <code>RESEND_API_KEY</code> (recommended on Render Free) or Gmail SMTP env vars.</span>
-                  </div>
-                )}
-                {health.email_warnings?.length > 0 && (
-                  <div className="alert alert-warning" style={{ fontSize: '0.78rem', margin: '4px 0 0', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-                    {health.email_warnings.map((w, idx) => (
-                      <span key={idx}>{w}</span>
-                    ))}
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span>Gmail SMTP</span>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    {statusBadge(health.smtp_configured, 'Configured')}
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={Boolean(testingKey)}
-                      onClick={() => runIntegrationTest('smtp', '/api/admin/settings/test-smtp')}
-                    >
-                      {testingKey === 'smtp' ? 'Testing...' : 'Test'}
-                    </button>
-                  </div>
-                </div>
-                {testResults.smtp && (
-                  <div className="subtle" style={{ fontSize: '0.78rem', color: testResults.smtp.ok ? '#34d399' : '#fbbf24' }}>
-                    {testResults.smtp.message}
-                  </div>
-                )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <span>Google OAuth</span>

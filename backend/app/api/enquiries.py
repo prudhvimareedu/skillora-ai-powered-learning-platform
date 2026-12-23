@@ -15,11 +15,11 @@ from app.core.database import get_db
 from app.core.security import decode_access_token, utc_now
 from app.models.entities import AdminActivityLog, ContactEnquiry, EnquiryReply, User
 from app.services.email_service import (
+    SANDBOX_RESTRICTION_MESSAGE,
     get_active_email_provider,
     get_email_config_status,
     is_email_configured,
-    is_smtp_configured,
-    send_enquiry_reply_email,
+    send_enquiry_reply_email_with_result,
 )
 
 public_enquiry_router = APIRouter(prefix="/api/enquiries", tags=["Contact Enquiries"])
@@ -132,10 +132,11 @@ def _serialize_detail(e: ContactEnquiry, db: Session) -> dict:
         "message": e.message,
         "admin_notes": e.admin_notes or "",
         "linked_user": linked_user,
-        "smtp_configured": is_smtp_configured(),
         "email_configured": is_email_configured(),
         "email_provider": get_active_email_provider(),
         "email_from": get_email_config_status()["from_address"],
+        "email_sandbox_mode": get_email_config_status()["sandbox_mode"],
+        "email_sandbox_recipient": get_email_config_status()["sandbox_recipient"],
         "replies": [
             {
                 "id": r.id,
@@ -262,9 +263,10 @@ def admin_enquiries_summary(
         "resolved": int(row[3] or 0),
         "closed": int(row[4] or 0),
         "unread": int(row[5] or 0),
-        "smtp_configured": is_smtp_configured(),
         "email_configured": is_email_configured(),
         "email_provider": get_active_email_provider(),
+        "email_sandbox_mode": get_email_config_status()["sandbox_mode"],
+        "email_sandbox_recipient": get_email_config_status()["sandbox_recipient"],
     }
 
 
@@ -410,15 +412,15 @@ def admin_reply_enquiry(
 
     email_status = "not_sent"
     email_error = None
+    sandbox_restricted = False
     sent_at = None
 
     if payload.send_email:
         if not is_email_configured():
             email_status = "not_configured"
-            email_error = "No email provider (Resend API or Gmail SMTP) is configured on the server; reply saved internally only."
+            email_error = "Resend API is not configured on the server; reply saved in database only."
         else:
-            provider = get_active_email_provider()
-            ok = send_enquiry_reply_email(
+            ok, status_code, detail = send_enquiry_reply_email_with_result(
                 to_email=e.email,
                 recipient_name=e.full_name,
                 enquiry_uid=e.enquiry_uid,
@@ -430,7 +432,11 @@ def admin_reply_enquiry(
                 sent_at = utc_now()
             else:
                 email_status = "failed"
-                email_error = f"Email delivery failed via {provider.upper()}; reply was saved internally."
+                if status_code == 403:
+                    sandbox_restricted = True
+                    email_error = SANDBOX_RESTRICTION_MESSAGE
+                else:
+                    email_error = detail or "Email delivery failed via Resend API; reply was saved in database."
 
     reply = EnquiryReply(
         enquiry_id=e.id,
@@ -461,5 +467,6 @@ def admin_reply_enquiry(
     return {
         "email_status": email_status,
         "email_error": email_error,
+        "sandbox_restricted": sandbox_restricted,
         "enquiry": _serialize_detail(e, db),
     }
