@@ -14,7 +14,13 @@ from app.api.deps import get_client_ip, get_current_admin
 from app.core.database import get_db
 from app.core.security import decode_access_token, utc_now
 from app.models.entities import AdminActivityLog, ContactEnquiry, EnquiryReply, User
-from app.services.email_service import is_smtp_configured, send_enquiry_reply_email
+from app.services.email_service import (
+    get_active_email_provider,
+    get_email_config_status,
+    is_email_configured,
+    is_smtp_configured,
+    send_enquiry_reply_email,
+)
 
 public_enquiry_router = APIRouter(prefix="/api/enquiries", tags=["Contact Enquiries"])
 admin_enquiry_router = APIRouter(prefix="/api/admin/enquiries", tags=["Admin Enquiries"])
@@ -127,6 +133,9 @@ def _serialize_detail(e: ContactEnquiry, db: Session) -> dict:
         "admin_notes": e.admin_notes or "",
         "linked_user": linked_user,
         "smtp_configured": is_smtp_configured(),
+        "email_configured": is_email_configured(),
+        "email_provider": get_active_email_provider(),
+        "email_from": get_email_config_status()["from_address"],
         "replies": [
             {
                 "id": r.id,
@@ -254,6 +263,8 @@ def admin_enquiries_summary(
         "closed": int(row[4] or 0),
         "unread": int(row[5] or 0),
         "smtp_configured": is_smtp_configured(),
+        "email_configured": is_email_configured(),
+        "email_provider": get_active_email_provider(),
     }
 
 
@@ -402,10 +413,11 @@ def admin_reply_enquiry(
     sent_at = None
 
     if payload.send_email:
-        if not is_smtp_configured():
+        if not is_email_configured():
             email_status = "not_configured"
-            email_error = "Gmail SMTP is not configured on the server; reply saved internally only."
+            email_error = "No email provider (Resend API or Gmail SMTP) is configured on the server; reply saved internally only."
         else:
+            provider = get_active_email_provider()
             ok = send_enquiry_reply_email(
                 to_email=e.email,
                 recipient_name=e.full_name,
@@ -418,7 +430,7 @@ def admin_reply_enquiry(
                 sent_at = utc_now()
             else:
                 email_status = "failed"
-                email_error = "Email delivery failed via SMTP; reply was saved internally."
+                email_error = f"Email delivery failed via {provider.upper()}; reply was saved internally."
 
     reply = EnquiryReply(
         enquiry_id=e.id,

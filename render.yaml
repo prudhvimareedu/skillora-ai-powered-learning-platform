@@ -28,6 +28,16 @@ services:
         sync: false
       - key: ADMIN_BOOTSTRAP_PASSWORD
         sync: false
+      - key: EMAIL_PROVIDER
+        value: auto
+      - key: EMAIL_FROM_NAME
+        value: Skillora
+      - key: EMAIL_REPLY_TO
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT

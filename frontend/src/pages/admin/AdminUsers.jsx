@@ -60,7 +60,12 @@ export function AdminUsersPage() {
       if (action === 'block') await api.post(`/api/admin/users/${u.id}/block`);
       if (action === 'unblock') await api.post(`/api/admin/users/${u.id}/unblock`);
       if (action === 'delete') await api.delete(`/api/admin/users/${u.id}`);
-      if (action === 'reset') await api.post(`/api/admin/users/${u.id}/send-reset`);
+      if (action === 'reset') {
+        const res = await api.post(`/api/admin/users/${u.id}/send-reset`);
+        showToast(res.data?.message || `Password reset email sent to ${u.email}.`, res.data?.email_sent === false ? 'warning' : 'success');
+        load();
+        return;
+      }
       showToast(`Action completed for ${u.email}.`, 'success');
       load();
     } catch (err) {

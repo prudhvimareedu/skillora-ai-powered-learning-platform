@@ -36,7 +36,15 @@ from app.models.entities import (
 )
 from app.api.settings_support import invalidate_public_config_cache
 from app.api.subscriptions_payments import invalidate_public_plans_cache
-from app.services.email_service import is_smtp_configured, send_password_reset_email
+from app.services.email_service import (
+    get_active_email_provider,
+    get_email_config_status,
+    is_email_configured,
+    is_smtp_configured,
+    send_password_reset_email,
+    send_test_email,
+    verify_email_provider_connection,
+)
 from app.services.gemini_service import is_gemini_configured
 from app.services.subscription_service import activate_plan_for_user, assign_free_subscription, sync_user_subscription
 
@@ -555,15 +563,19 @@ def admin_send_password_reset(user_id: int, request: Request, admin: User = Depe
     u = db.query(User).filter(User.id == user_id, User.role_id == _user_role_id(db), User.is_deleted.is_(False)).first()
     if not u:
         raise HTTPException(status_code=404, detail="User not found.")
-    raw_token = generate_secure_token(32)
-    db.add(
-        PasswordResetToken(
-            user_id=u.id,
-            token_hash=hash_token(raw_token),
-            expires_at=utc_now() + timedelta(minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES),
+    if not is_email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Email delivery is not configured on the server (set RESEND_API_KEY or SMTP settings). No reset email was sent.",
         )
+    provider = get_active_email_provider()
+    raw_token = generate_secure_token(32)
+    token_rec = PasswordResetToken(
+        user_id=u.id,
+        token_hash=hash_token(raw_token),
+        expires_at=utc_now() + timedelta(minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES),
     )
-    _log_admin(db, admin, "send_password_reset", "user", str(u.id), {"email": u.email}, get_client_ip(request))
+    db.add(token_rec)
     db.commit()
     reset_link = settings.build_frontend_url(
         "/reset-password",
@@ -571,7 +583,21 @@ def admin_send_password_reset(user_id: int, request: Request, admin: User = Depe
         request_origin=request.headers.get("origin"),
     )
     sent = send_password_reset_email(u.email, u.full_name, reset_link)
-    return {"message": "Password reset email sent." if sent else "Reset token generated (SMTP not configured).", "email_sent": sent}
+    if not sent:
+        db.delete(token_rec)
+        _log_admin(db, admin, "send_password_reset_failed", "user", str(u.id), {"email": u.email, "provider": provider}, get_client_ip(request))
+        db.commit()
+        raise HTTPException(
+            status_code=502,
+            detail=f"Password reset email delivery failed via {provider.upper()}. Check Admin Settings -> Email Delivery.",
+        )
+    _log_admin(db, admin, "send_password_reset", "user", str(u.id), {"email": u.email, "provider": provider}, get_client_ip(request))
+    db.commit()
+    return {
+        "message": f"Password reset email sent to {u.email} via {provider.upper()}.",
+        "email_sent": True,
+        "provider": provider,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1159,12 +1185,19 @@ def system_health(admin: User = Depends(get_current_admin), db: Session = Depend
         or "127.0.0.1" in (settings.GOOGLE_REDIRECT_URI or "")
     ):
         redirect_warning = f"GOOGLE_REDIRECT_URI points to localhost in production. Update it to {expected_redirect}."
+    email_status = get_email_config_status()
     return {
         "backend_status": "healthy",
         "database_status": "connected" if db_ok else "error",
         "database_engine": "postgresql" if settings.normalized_database_url.startswith("postgresql") else "sqlite",
         "gemini_api_configured": is_gemini_configured(),
         "gemini_model": settings.GEMINI_MODEL,
+        "email_configured": email_status["configured"],
+        "email_provider": email_status["provider"],
+        "email_from": email_status["from_address"],
+        "email_missing": email_status["missing"],
+        "email_warnings": email_status["warnings"],
+        "resend_configured": email_status["resend_configured"],
         "smtp_configured": is_smtp_configured(),
         "smtp_sender_email": settings.SMTP_SENDER_EMAIL,
         "google_oauth_configured": len(missing_oauth) == 0,
@@ -1205,29 +1238,28 @@ async def test_gemini_connection(admin: User = Depends(get_current_admin)):
         return {"ok": False, "message": exc.message}
 
 
+@admin_router.post("/settings/test-email")
+def test_email_provider(admin: User = Depends(get_current_admin)):
+    """Verify the active email provider (Resend HTTPS API or SMTP fallback) without faking success."""
+    return verify_email_provider_connection()
+
+
+@admin_router.post("/settings/send-test-email")
+def send_admin_test_email(admin: User = Depends(get_current_admin)):
+    """Send a real test email to the signed-in admin via the active provider."""
+    ok, provider, detail = send_test_email(admin.email, admin.full_name)
+    return {
+        "ok": ok,
+        "provider": provider,
+        "recipient": admin.email,
+        "message": f"{detail} (to {admin.email})" if ok else detail,
+    }
+
+
 @admin_router.post("/settings/test-smtp")
 def test_smtp_connection(admin: User = Depends(get_current_admin)):
-    """Verify Gmail SMTP authentication without sending an email."""
-    import smtplib
-    import ssl
-
-    if not is_smtp_configured():
-        return {"ok": False, "message": "SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD is missing in server environment variables."}
-    try:
-        context = ssl.create_default_context()
-        if settings.SMTP_USE_SSL:
-            with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, context=context, timeout=15) as server:
-                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
-        else:
-            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
-                server.starttls(context=context)
-                server.login(settings.SMTP_SENDER_EMAIL, settings.SMTP_APP_PASSWORD)
-        return {
-            "ok": True,
-            "message": f"Gmail SMTP login succeeded for {settings.SMTP_SENDER_EMAIL}.",
-        }
-    except Exception as exc:
-        return {"ok": False, "message": f"SMTP login failed: {exc}"}
+    """Verify Gmail SMTP authentication without sending an email (reports Render port blocks honestly)."""
+    return verify_email_provider_connection("smtp")
 
 
 @admin_router.post("/settings/test-google-oauth")

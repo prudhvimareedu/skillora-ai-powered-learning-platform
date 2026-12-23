@@ -140,9 +140,9 @@ export function AdminEnquiriesPage() {
       if (res.data.email_status === 'sent') {
         showToast('Reply saved and emailed to the recipient!', 'success');
       } else if (res.data.email_status === 'not_configured') {
-        showToast('Reply saved internally (SMTP not configured — email not sent).', 'warning');
+        showToast(res.data.email_error || 'Reply saved internally (email provider not configured — email not sent).', 'warning');
       } else if (res.data.email_status === 'failed') {
-        showToast('Reply saved internally, but SMTP email delivery failed.', 'warning');
+        showToast(res.data.email_error || 'Reply saved internally, but email delivery failed.', 'warning');
       } else {
         showToast('Reply saved internally.', 'success');
       }
@@ -409,7 +409,7 @@ export function AdminEnquiriesPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', cursor: 'pointer' }}>
                     <input type="checkbox" checked={sendEmailFlag} onChange={(e) => setSendEmailFlag(e.target.checked)} />
-                    Send via Gmail SMTP ({active.smtp_configured ? 'Configured' : 'Not configured — saves internally'})
+                    Send email via {active.email_provider && active.email_provider !== 'none' ? active.email_provider.toUpperCase() : 'Email'} ({active.email_configured || active.smtp_configured ? 'Configured' : 'Not configured — saves internally'})
                   </label>
                   <button className="btn btn-primary btn-sm" disabled={replying || !replyText.trim()}>
                     <Send size={14} /> {replying ? 'Sending...' : 'Send Reply'}

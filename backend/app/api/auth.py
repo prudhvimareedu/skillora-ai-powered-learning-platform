@@ -32,7 +32,11 @@ from app.models.entities import (
     UserProfile,
     UserSettings,
 )
-from app.services.email_service import send_password_changed_email, send_password_reset_email
+from app.services.email_service import (
+    is_email_configured,
+    send_password_changed_email,
+    send_password_reset_email,
+)
 from app.services.subscription_service import assign_free_subscription, sync_user_subscription
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -429,27 +433,40 @@ def get_me(ctx=Depends(get_current_user_and_session), db: Session = Depends(get_
 
 @router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    if not is_email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset email delivery is not configured on the server. Please contact the administrator.",
+        )
+
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email, User.is_deleted.is_(False)).first()
     if user:
         raw_token = generate_secure_token(32)
         expires_at = utc_now() + timedelta(minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES)
-        db.add(
-            PasswordResetToken(
-                user_id=user.id,
-                token_hash=hash_token(raw_token),
-                expires_at=expires_at,
-            )
+        token_rec = PasswordResetToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            expires_at=expires_at,
         )
+        db.add(token_rec)
         db.commit()
         reset_link = settings.build_frontend_url(
             "/reset-password",
             {"token": raw_token},
             request_origin=request.headers.get("origin"),
         )
-        send_password_reset_email(user.email, user.full_name, reset_link)
+        delivered = send_password_reset_email(user.email, user.full_name, reset_link)
+        if not delivered:
+            # Remove undelivered token so stale links cannot remain active and never falsely report sent
+            db.delete(token_rec)
+            db.commit()
+            raise HTTPException(
+                status_code=502,
+                detail="We could not send the password reset email right now. Please try again later or contact support.",
+            )
 
-    # Generic response prevents email enumeration
+    # Generic response prevents email enumeration when delivery is operational
     return {
         "message": "If an account exists for that email address, a password reset link has been sent."
     }
