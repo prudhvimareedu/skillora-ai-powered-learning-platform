@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Tuple
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.security import ensure_utc, utc_now
@@ -193,24 +193,34 @@ def is_paid_subscription_active(sub: UserSubscription) -> bool:
     return exp is not None and exp > utc_now()
 
 
-def get_usage_counts(db: Session, user_id: int) -> Dict[str, dict]:
-    sub = sync_user_subscription(db, user_id)
+def get_usage_counts(db: Session, user_id: int, sub: Optional[UserSubscription] = None) -> Dict[str, dict]:
+    if sub is None:
+        sub = sync_user_subscription(db, user_id)
     now = utc_now()
     today = now.date()
     month = now.strftime("%Y-%m")
 
+    daily_tools = [k for k, v in TOOL_PERIOD_MAP.items() if v == "daily"]
+    monthly_tools = [k for k, v in TOOL_PERIOD_MAP.items() if v == "monthly"]
+
+    rows = (
+        db.query(AIUsageRecord.tool_name, func.count(AIUsageRecord.id))
+        .filter(
+            AIUsageRecord.user_id == user_id,
+            AIUsageRecord.status == "success",
+            or_(
+                and_(AIUsageRecord.tool_name.in_(daily_tools), AIUsageRecord.usage_date == today),
+                and_(AIUsageRecord.tool_name.in_(monthly_tools), AIUsageRecord.usage_month == month),
+            ),
+        )
+        .group_by(AIUsageRecord.tool_name)
+        .all()
+    )
+    used_map = {r[0]: int(r[1] or 0) for r in rows}
+
     result = {}
     for tool_name, period in TOOL_PERIOD_MAP.items():
-        q = db.query(func.count(AIUsageRecord.id)).filter(
-            AIUsageRecord.user_id == user_id,
-            AIUsageRecord.tool_name == tool_name,
-            AIUsageRecord.status == "success",
-        )
-        if period == "daily":
-            q = q.filter(AIUsageRecord.usage_date == today)
-        else:
-            q = q.filter(AIUsageRecord.usage_month == month)
-        used = int(q.scalar() or 0)
+        used = used_map.get(tool_name, 0)
         limit = int(getattr(sub, TOOL_LIMIT_FIELD_MAP[tool_name]) or 0)
         result[tool_name] = {
             "used": used,
@@ -226,7 +236,7 @@ def enforce_ai_quota(db: Session, user_id: int, tool_name: str) -> Tuple[UserSub
     Raises HTTP 429 with an informative message when exceeded.
     """
     sub = sync_user_subscription(db, user_id)
-    usage = get_usage_counts(db, user_id)[tool_name]
+    usage = get_usage_counts(db, user_id, sub=sub)[tool_name]
     if usage["remaining"] <= 0:
         period_word = "today" if usage["period"] == "daily" else "this month"
         raise HTTPException(

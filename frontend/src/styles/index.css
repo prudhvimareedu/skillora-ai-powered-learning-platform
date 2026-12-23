@@ -1755,3 +1755,22 @@ code {
 .grid-2 > *, .grid-3 > *, .grid-4 > *, .grid-auto > * { min-width: 0; }
 .chat-panel form .input { min-width: 0; }
 .table-wrap { -webkit-overflow-scrolling: touch; }
+
+/* Route & Dashboard Loading Skeletons */
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton {
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--bg-hover) 25%, var(--bg-elevated) 50%, var(--bg-hover) 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+  border: 1px solid var(--border);
+}
+.skeleton-title { height: 34px; width: min(320px, 70%); border-radius: 10px; }
+.skeleton-card { height: 104px; }
+.skeleton-panel { height: 260px; }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}

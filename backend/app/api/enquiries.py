@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_admin
@@ -235,19 +235,24 @@ def admin_enquiries_summary(
     admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    total = int(db.query(func.count(ContactEnquiry.id)).scalar() or 0)
-    new_count = int(db.query(func.count(ContactEnquiry.id)).filter(ContactEnquiry.status == "New").scalar() or 0)
-    in_progress = int(db.query(func.count(ContactEnquiry.id)).filter(ContactEnquiry.status == "In Progress").scalar() or 0)
-    resolved = int(db.query(func.count(ContactEnquiry.id)).filter(ContactEnquiry.status == "Resolved").scalar() or 0)
-    closed = int(db.query(func.count(ContactEnquiry.id)).filter(ContactEnquiry.status == "Closed").scalar() or 0)
-    unread = int(db.query(func.count(ContactEnquiry.id)).filter(ContactEnquiry.is_reviewed.is_(False)).scalar() or 0)
+    row = (
+        db.query(
+            func.count(ContactEnquiry.id),
+            func.coalesce(func.sum(case((ContactEnquiry.status == "New", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((ContactEnquiry.status == "In Progress", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((ContactEnquiry.status == "Resolved", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((ContactEnquiry.status == "Closed", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((ContactEnquiry.is_reviewed.is_(False), 1), else_=0)), 0),
+        )
+        .one()
+    )
     return {
-        "total": total,
-        "new": new_count,
-        "in_progress": in_progress,
-        "resolved": resolved,
-        "closed": closed,
-        "unread": unread,
+        "total": int(row[0] or 0),
+        "new": int(row[1] or 0),
+        "in_progress": int(row[2] or 0),
+        "resolved": int(row[3] or 0),
+        "closed": int(row[4] or 0),
+        "unread": int(row[5] or 0),
         "smtp_configured": is_smtp_configured(),
     }
 
@@ -289,8 +294,37 @@ def admin_list_enquiries(
         .limit(page_size)
         .all()
     )
+    # Batch-load reply counts in 1 query instead of lazy-loading replies per enquiry (N+1)
+    reply_counts = {}
+    if items:
+        e_ids = [e.id for e in items]
+        rc_rows = (
+            db.query(EnquiryReply.enquiry_id, func.count(EnquiryReply.id))
+            .filter(EnquiryReply.enquiry_id.in_(e_ids))
+            .group_by(EnquiryReply.enquiry_id)
+            .all()
+        )
+        reply_counts = {r[0]: int(r[1] or 0) for r in rc_rows}
+
     return {
-        "enquiries": [_serialize_summary(e) for e in items],
+        "enquiries": [
+            {
+                "id": e.id,
+                "enquiry_uid": e.enquiry_uid,
+                "full_name": e.full_name,
+                "email": e.email,
+                "subject": e.subject,
+                "category": e.category,
+                "status": e.status,
+                "priority": e.priority,
+                "is_reviewed": e.is_reviewed,
+                "user_id": e.user_id,
+                "replies_count": reply_counts.get(e.id, 0),
+                "created_at": e.created_at.isoformat(),
+                "updated_at": e.updated_at.isoformat(),
+            }
+            for e in items
+        ],
         "total": total,
         "page": page,
         "page_size": page_size,

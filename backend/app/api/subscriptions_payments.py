@@ -1,5 +1,6 @@
 import json
 import secrets
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -64,15 +65,29 @@ def _serialize_plan(p: SubscriptionPlan) -> dict:
     }
 
 
+_PUBLIC_PLANS_CACHE = {"value": None, "expires_at": 0.0}
+
+
+def invalidate_public_plans_cache() -> None:
+    _PUBLIC_PLANS_CACHE["value"] = None
+    _PUBLIC_PLANS_CACHE["expires_at"] = 0.0
+
+
 @subscriptions_router.get("/plans")
 def list_public_plans(db: Session = Depends(get_db)):
+    now = time.monotonic()
+    if _PUBLIC_PLANS_CACHE["value"] is not None and now < _PUBLIC_PLANS_CACHE["expires_at"]:
+        return _PUBLIC_PLANS_CACHE["value"]
     plans = (
         db.query(SubscriptionPlan)
         .filter(SubscriptionPlan.is_active.is_(True))
         .order_by(SubscriptionPlan.sort_order.asc(), SubscriptionPlan.price_inr.asc())
         .all()
     )
-    return {"plans": [_serialize_plan(p) for p in plans]}
+    data = {"plans": [_serialize_plan(p) for p in plans]}
+    _PUBLIC_PLANS_CACHE["value"] = data
+    _PUBLIC_PLANS_CACHE["expires_at"] = now + 30.0
+    return data
 
 
 @subscriptions_router.get("/current")
@@ -333,26 +348,31 @@ def get_payment_history(user: User = Depends(get_current_user), db: Session = De
         .order_by(Transaction.created_at.desc())
         .all()
     )
-    items = []
-    for t in txs:
-        receipt = db.query(PaymentReceipt).filter(PaymentReceipt.transaction_id == t.id).first()
-        items.append(
-            {
-                "id": t.id,
-                "transaction_uid": t.transaction_uid,
-                "invoice_number": receipt.receipt_number if receipt else None,
-                "plan_name": t.plan_name_snapshot,
-                "plan_code": t.plan_code_snapshot,
-                "amount_inr": t.amount_inr,
-                "currency": t.currency,
-                "payment_method": t.payment_method,
-                "status": t.status,
-                "is_simulated": t.is_simulated,
-                "failure_reason": t.failure_reason,
-                "created_at": t.created_at.isoformat(),
-                "completed_at": t.completed_at.isoformat() if t.completed_at else None,
-            }
-        )
+    # Batch-load receipts in 1 query instead of N+1 per transaction
+    receipt_map = {}
+    if txs:
+        tx_ids = [t.id for t in txs]
+        for r in db.query(PaymentReceipt).filter(PaymentReceipt.transaction_id.in_(tx_ids)).all():
+            receipt_map[r.transaction_id] = r.receipt_number
+
+    items = [
+        {
+            "id": t.id,
+            "transaction_uid": t.transaction_uid,
+            "invoice_number": receipt_map.get(t.id),
+            "plan_name": t.plan_name_snapshot,
+            "plan_code": t.plan_code_snapshot,
+            "amount_inr": t.amount_inr,
+            "currency": t.currency,
+            "payment_method": t.payment_method,
+            "status": t.status,
+            "is_simulated": t.is_simulated,
+            "failure_reason": t.failure_reason,
+            "created_at": t.created_at.isoformat(),
+            "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+        }
+        for t in txs
+    ]
     last_successful = next((x for x in items if x["status"] == "success"), None)
     return {
         "current_subscription": {

@@ -29,6 +29,24 @@ export const api = axios.create({
   withCredentials: true,
 });
 
+// Deduplicate identical concurrent GET requests (zero stale caching; removed on settle)
+const inFlightGets = new Map();
+const rawGet = api.get.bind(api);
+api.get = (url, config = {}) => {
+  if (config?.skipDedupe || config?.responseType) {
+    return rawGet(url, config);
+  }
+  const key = `${url}?${JSON.stringify(config?.params || {})}`;
+  if (inFlightGets.has(key)) {
+    return inFlightGets.get(key);
+  }
+  const promise = rawGet(url, config).finally(() => {
+    inFlightGets.delete(key);
+  });
+  inFlightGets.set(key, promise);
+  return promise;
+};
+
 api.interceptors.request.use((config) => {
   const token = tokenStorage.getAccess();
   if (token) {

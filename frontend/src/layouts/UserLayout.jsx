@@ -21,6 +21,7 @@ import { Logo } from '../components/Logo';
 import { useApp } from '../contexts/AppContext';
 import { useActivityTracker } from '../hooks/useActivityTracker';
 import { api } from '../services/api';
+import { prefetchRoute } from '../routes/prefetch';
 
 export function UserLayout() {
   const { user, settings, updatePreferences, logout, t } = useApp();
@@ -97,6 +98,8 @@ export function UserLayout() {
                 to={item.to}
                 end={item.end}
                 onClick={() => setMobileOpen(false)}
+                onMouseEnter={() => prefetchRoute(item.to)}
+                onFocus={() => prefetchRoute(item.to)}
                 className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                 title={item.label}
               >

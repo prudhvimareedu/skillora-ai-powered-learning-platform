@@ -7,13 +7,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_admin
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import generate_secure_token, hash_password, hash_token, utc_now, verify_password
+from app.core.security import ensure_utc, generate_secure_token, hash_password, hash_token, utc_now, verify_password
 from app.models.entities import (
     AIUsageRecord,
     AdminActivityLog,
@@ -34,6 +34,8 @@ from app.models.entities import (
     UserSettings,
     UserSubscription,
 )
+from app.api.settings_support import invalidate_public_config_cache
+from app.api.subscriptions_payments import invalidate_public_plans_cache
 from app.services.email_service import is_smtp_configured, send_password_reset_email
 from app.services.gemini_service import is_gemini_configured
 from app.services.subscription_service import activate_plan_for_user, assign_free_subscription, sync_user_subscription
@@ -84,8 +86,16 @@ def _parse_date_range(range_key: str, start_date: Optional[str], end_date: Optio
 def admin_overview(admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     u_role = _user_role_id(db)
     base_users = db.query(User).filter(User.role_id == u_role, User.is_deleted.is_(False))
-    total_users = base_users.count()
-    active_users = base_users.filter(User.status == "active").count()
+    user_counts = (
+        db.query(
+            func.count(User.id),
+            func.coalesce(func.sum(case((User.status == "active", 1), else_=0)), 0),
+        )
+        .filter(User.role_id == u_role, User.is_deleted.is_(False))
+        .one()
+    )
+    total_users = int(user_counts[0] or 0)
+    active_users = int(user_counts[1] or 0)
 
     # Plan distribution
     plan_dist_rows = (
@@ -121,26 +131,36 @@ def admin_overview(admin: User = Depends(get_current_admin), db: Session = Depen
     )
 
     today = utc_now().date()
+    start_14d = datetime.combine(today - timedelta(days=13), datetime.min.time(), tzinfo=timezone.utc)
+    end_14d = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+
+    # Batched 14-day registration & revenue series (2 queries instead of 28 sequential round-trips)
+    recent_reg_rows = (
+        db.query(User.created_at)
+        .filter(User.role_id == u_role, User.is_deleted.is_(False), User.created_at >= start_14d, User.created_at < end_14d)
+        .all()
+    )
+    reg_by_day = {}
+    for (ts,) in recent_reg_rows:
+        d_key = ensure_utc(ts).date()
+        reg_by_day[d_key] = reg_by_day.get(d_key, 0) + 1
+
+    recent_rev_rows = (
+        db.query(Transaction.created_at, Transaction.amount_inr)
+        .filter(Transaction.status == "success", Transaction.created_at >= start_14d, Transaction.created_at < end_14d)
+        .all()
+    )
+    rev_by_day = {}
+    for ts, amt in recent_rev_rows:
+        d_key = ensure_utc(ts).date()
+        rev_by_day[d_key] = rev_by_day.get(d_key, 0.0) + float(amt or 0.0)
+
     reg_growth = []
     rev_growth = []
     for offset in range(13, -1, -1):
         d = today - timedelta(days=offset)
-        d_start = datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc)
-        d_end = d_start + timedelta(days=1)
-        new_u = (
-            db.query(func.count(User.id))
-            .filter(User.role_id == u_role, User.is_deleted.is_(False), User.created_at >= d_start, User.created_at < d_end)
-            .scalar()
-            or 0
-        )
-        day_rev = (
-            db.query(func.coalesce(func.sum(Transaction.amount_inr), 0.0))
-            .filter(Transaction.status == "success", Transaction.created_at >= d_start, Transaction.created_at < d_end)
-            .scalar()
-            or 0.0
-        )
-        reg_growth.append({"date": d.isoformat(), "label": d.strftime("%b %d"), "users": int(new_u)})
-        rev_growth.append({"date": d.isoformat(), "label": d.strftime("%b %d"), "revenue": round(float(day_rev), 2)})
+        reg_growth.append({"date": d.isoformat(), "label": d.strftime("%b %d"), "users": reg_by_day.get(d, 0)})
+        rev_growth.append({"date": d.isoformat(), "label": d.strftime("%b %d"), "revenue": round(rev_by_day.get(d, 0.0), 2)})
 
     ai_tool_rows = (
         db.query(AIUsageRecord.tool_name, func.count(AIUsageRecord.id))
@@ -270,9 +290,22 @@ def list_users(
     q = q.order_by(sort_col.asc() if sort_dir == "asc" else sort_col.desc())
 
     users = q.all()
+    # Batch-load subscriptions in 1 query instead of N+1 sync_user_subscription calls
+    sub_map = {}
+    if users:
+        u_ids = [u.id for u in users]
+        for s in db.query(UserSubscription).filter(UserSubscription.user_id.in_(u_ids)).all():
+            sub_map[s.user_id] = s
+    now = utc_now()
     out = []
     for u in users:
-        sub = sync_user_subscription(db, u.id)
+        sub = sub_map.get(u.id)
+        if sub is None or (
+            sub.plan_code_snapshot != "free"
+            and sub.expires_at is not None
+            and now >= ensure_utc(sub.expires_at)
+        ):
+            sub = sync_user_subscription(db, u.id)
         if plan and sub.plan_code_snapshot != plan:
             continue
         out.append(
@@ -570,34 +603,34 @@ class AssignSubscriptionRequest(BaseModel):
 @admin_router.get("/subscriptions/plans")
 def admin_list_plans(admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     plans = db.query(SubscriptionPlan).order_by(SubscriptionPlan.sort_order.asc(), SubscriptionPlan.price_inr.asc()).all()
-    out = []
-    for p in plans:
-        count = (
-            db.query(func.count(UserSubscription.id))
-            .join(User, User.id == UserSubscription.user_id)
-            .filter(UserSubscription.plan_id == p.id, User.is_deleted.is_(False))
-            .scalar()
-            or 0
-        )
-        out.append(
-            {
-                "id": p.id,
-                "code": p.code,
-                "name": p.name,
-                "description": p.description,
-                "price_inr": p.price_inr,
-                "duration_days": p.duration_days,
-                "chat_daily_limit": p.chat_daily_limit,
-                "resume_monthly_limit": p.resume_monthly_limit,
-                "summarizer_daily_limit": p.summarizer_daily_limit,
-                "interview_daily_limit": p.interview_daily_limit,
-                "features": json.loads(p.features_json or "[]"),
-                "is_recommended": p.is_recommended,
-                "is_active": p.is_active,
-                "sort_order": p.sort_order,
-                "subscribers_count": int(count),
-            }
-        )
+    count_rows = (
+        db.query(UserSubscription.plan_id, func.count(UserSubscription.id))
+        .join(User, User.id == UserSubscription.user_id)
+        .filter(User.is_deleted.is_(False))
+        .group_by(UserSubscription.plan_id)
+        .all()
+    )
+    count_map = {r[0]: int(r[1] or 0) for r in count_rows}
+    out = [
+        {
+            "id": p.id,
+            "code": p.code,
+            "name": p.name,
+            "description": p.description,
+            "price_inr": p.price_inr,
+            "duration_days": p.duration_days,
+            "chat_daily_limit": p.chat_daily_limit,
+            "resume_monthly_limit": p.resume_monthly_limit,
+            "summarizer_daily_limit": p.summarizer_daily_limit,
+            "interview_daily_limit": p.interview_daily_limit,
+            "features": json.loads(p.features_json or "[]"),
+            "is_recommended": p.is_recommended,
+            "is_active": p.is_active,
+            "sort_order": p.sort_order,
+            "subscribers_count": count_map.get(p.id, 0),
+        }
+        for p in plans
+    ]
     return {"plans": out}
 
 
@@ -630,6 +663,7 @@ def admin_create_plan(
     db.flush()
     _log_admin(db, admin, "create_plan", "subscription_plan", str(plan.id), {"code": code}, get_client_ip(request))
     db.commit()
+    invalidate_public_plans_cache()
     return {"id": plan.id, "message": "Subscription plan created."}
 
 
@@ -658,6 +692,7 @@ def admin_update_plan(
     plan.sort_order = payload.sort_order
     _log_admin(db, admin, "update_plan", "subscription_plan", str(plan.id), {"name": plan.name, "price": plan.price_inr}, get_client_ip(request))
     db.commit()
+    invalidate_public_plans_cache()
     return {"message": "Plan updated. Existing active subscriptions retain their purchase-time snapshots."}
 
 
@@ -671,6 +706,7 @@ def admin_toggle_plan(plan_id: int, request: Request, admin: User = Depends(get_
     plan.is_active = not plan.is_active
     _log_admin(db, admin, "toggle_plan", "subscription_plan", str(plan.id), {"is_active": plan.is_active}, get_client_ip(request))
     db.commit()
+    invalidate_public_plans_cache()
     return {"is_active": plan.is_active}
 
 
@@ -881,22 +917,39 @@ def admin_analytics(
     e_dt = datetime.combine(e_date + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
     u_role = _user_role_id(db)
 
-    # User analytics
-    total_users = db.query(func.count(User.id)).filter(User.role_id == u_role, User.is_deleted.is_(False)).scalar() or 0
-    new_users = db.query(func.count(User.id)).filter(User.role_id == u_role, User.is_deleted.is_(False), User.created_at >= s_dt, User.created_at < e_dt).scalar() or 0
-    active_users = db.query(func.count(User.id)).filter(User.role_id == u_role, User.is_deleted.is_(False), User.status == "active").scalar() or 0
+    # User analytics (1 conditional aggregate query instead of 3 separate COUNTs)
+    u_row = (
+        db.query(
+            func.count(User.id),
+            func.coalesce(func.sum(case((User.created_at >= s_dt, case((User.created_at < e_dt, 1), else_=0)), else_=0)), 0),
+            func.coalesce(func.sum(case((User.status == "active", 1), else_=0)), 0),
+        )
+        .filter(User.role_id == u_role, User.is_deleted.is_(False))
+        .one()
+    )
+    total_users = int(u_row[0] or 0)
+    new_users = int(u_row[1] or 0)
+    active_users = int(u_row[2] or 0)
     inactive_users = max(0, total_users - active_users)
 
-    # Growth series (bucket by day up to 31 points)
+    # Growth series (1 range query bucketed in Python instead of up to 30 serial COUNT queries)
+    created_rows = (
+        db.query(User.created_at)
+        .filter(User.role_id == u_role, User.is_deleted.is_(False), User.created_at >= s_dt, User.created_at < e_dt)
+        .all()
+    )
+    created_by_day = {}
+    for (ts,) in created_rows:
+        d_key = ensure_utc(ts).date()
+        created_by_day[d_key] = created_by_day.get(d_key, 0) + 1
+
     num_days = max(1, (e_date - s_date).days + 1)
     step = max(1, num_days // 20)
     user_series = []
     cur = s_date
     while cur <= e_date:
         nxt = min(e_date, cur + timedelta(days=step - 1))
-        c_start = datetime.combine(cur, datetime.min.time(), tzinfo=timezone.utc)
-        c_end = datetime.combine(nxt + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
-        cnt = db.query(func.count(User.id)).filter(User.role_id == u_role, User.is_deleted.is_(False), User.created_at >= c_start, User.created_at < c_end).scalar() or 0
+        cnt = sum(created_by_day.get(cur + timedelta(days=i), 0) for i in range((nxt - cur).days + 1))
         user_series.append({"label": cur.strftime("%b %d"), "new_users": int(cnt)})
         cur = nxt + timedelta(days=1)
 
@@ -1048,6 +1101,7 @@ def update_platform_settings(
         setattr(ps, k, v)
     _log_admin(db, admin, "update_platform_settings", "platform", "1", updates, get_client_ip(request))
     db.commit()
+    invalidate_public_config_cache()
     return {"message": "Platform settings saved successfully."}
 
 
@@ -1091,6 +1145,20 @@ def system_health(admin: User = Depends(get_current_admin), db: Session = Depend
     except Exception:
         db_ok = False
     open_tickets = db.query(func.count(SupportRequest.id)).filter(SupportRequest.status == "open").scalar() or 0
+    missing_oauth = []
+    if not (settings.GOOGLE_CLIENT_ID or "").strip():
+        missing_oauth.append("GOOGLE_CLIENT_ID")
+    if not (settings.GOOGLE_CLIENT_SECRET or "").strip():
+        missing_oauth.append("GOOGLE_CLIENT_SECRET")
+    if not (settings.GOOGLE_REDIRECT_URI or "").strip():
+        missing_oauth.append("GOOGLE_REDIRECT_URI")
+    expected_redirect = f"{settings.resolve_frontend_url().rstrip('/')}/auth/google/callback"
+    redirect_warning = None
+    if settings.APP_ENV == "production" and (
+        "localhost" in (settings.GOOGLE_REDIRECT_URI or "")
+        or "127.0.0.1" in (settings.GOOGLE_REDIRECT_URI or "")
+    ):
+        redirect_warning = f"GOOGLE_REDIRECT_URI points to localhost in production. Update it to {expected_redirect}."
     return {
         "backend_status": "healthy",
         "database_status": "connected" if db_ok else "error",
@@ -1099,7 +1167,10 @@ def system_health(admin: User = Depends(get_current_admin), db: Session = Depend
         "gemini_model": settings.GEMINI_MODEL,
         "smtp_configured": is_smtp_configured(),
         "smtp_sender_email": settings.SMTP_SENDER_EMAIL,
-        "google_oauth_configured": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+        "google_oauth_configured": len(missing_oauth) == 0,
+        "google_oauth_missing": missing_oauth,
+        "google_oauth_redirect_warning": redirect_warning,
+        "expected_google_redirect_uri": expected_redirect,
         "google_redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "app_version": settings.APP_VERSION,
         "environment": settings.APP_ENV,
@@ -1171,6 +1242,14 @@ def test_google_oauth_config(admin: User = Depends(get_current_admin)):
         missing.append("GOOGLE_REDIRECT_URI")
     if missing:
         return {"ok": False, "message": f"Missing in server environment variables: {', '.join(missing)}"}
+    expected_redirect = f"{settings.resolve_frontend_url().rstrip('/')}/auth/google/callback"
+    if settings.APP_ENV == "production" and (
+        "localhost" in settings.GOOGLE_REDIRECT_URI or "127.0.0.1" in settings.GOOGLE_REDIRECT_URI
+    ):
+        return {
+            "ok": False,
+            "message": f"GOOGLE_REDIRECT_URI points to localhost in production. Set it to {expected_redirect} in Render and Google Cloud Console.",
+        }
     return {
         "ok": True,
         "message": f"Google OAuth configured. Redirect URI: {settings.GOOGLE_REDIRECT_URI}",
