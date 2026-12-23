@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Lock, Mail, Moon, Shield, Sun, User } from 'lucide-react';
 import { Logo } from '../../components/Logo';
@@ -213,8 +213,11 @@ export function LoginPage() {
     try {
       const res = await api.get('/api/auth/google/url');
       if (!res.data.configured || !res.data.url) {
-        showToast('Google OAuth is not configured on the server yet.', 'warning');
+        showToast(res.data.message || 'Google OAuth is not configured on the server yet.', 'warning');
         return;
+      }
+      if (res.data.state) {
+        sessionStorage.setItem('skillora_oauth_state', res.data.state);
       }
       window.location.href = res.data.url;
     } catch (err) {
@@ -521,11 +524,17 @@ export function GoogleCallbackPage() {
   const navigate = useNavigate();
   const { setAuthSession } = useApp();
   const [error, setError] = useState('');
+  const exchangedRef = useRef(false);
 
   useEffect(() => {
+    if (exchangedRef.current) return;
     const code = params.get('code');
     const oauthErr = params.get('error');
+    const returnedState = params.get('state');
+    const expectedState = sessionStorage.getItem('skillora_oauth_state');
+
     if (oauthErr) {
+      sessionStorage.removeItem('skillora_oauth_state');
       setError('Google sign-in was cancelled or denied.');
       return;
     }
@@ -533,13 +542,24 @@ export function GoogleCallbackPage() {
       setError('Missing authorization code from Google.');
       return;
     }
+    if (expectedState && returnedState && expectedState !== returnedState) {
+      sessionStorage.removeItem('skillora_oauth_state');
+      setError('Google sign-in security check failed (state mismatch). Please try again.');
+      return;
+    }
+    exchangedRef.current = true;
+    sessionStorage.removeItem('skillora_oauth_state');
+
     api
       .post('/api/auth/google/callback', { code, redirect_uri: `${window.location.origin}/auth/google/callback` })
       .then((res) => {
         setAuthSession(res.data, true);
-        navigate('/dashboard');
+        navigate('/dashboard', { replace: true });
       })
-      .catch((err) => setError(getErrorMessage(err)));
+      .catch((err) => {
+        exchangedRef.current = false;
+        setError(getErrorMessage(err));
+      });
   }, [params, navigate, setAuthSession]);
 
   return (

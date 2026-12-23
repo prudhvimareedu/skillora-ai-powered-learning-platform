@@ -29,8 +29,12 @@ export function AdminAnalyticsPage() {
 
   if (!data) {
     return (
-      <div className="loading-screen" style={{ minHeight: '45vh' }}>
-        <div className="spinner" />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} aria-busy="true">
+        <div className="skeleton skeleton-title" />
+        <div className="grid-2">
+          <div className="skeleton skeleton-panel" />
+          <div className="skeleton skeleton-panel" />
+        </div>
       </div>
     );
   }
@@ -203,8 +207,12 @@ export function AdminSettingsPage() {
 
   if (!platform) {
     return (
-      <div className="loading-screen" style={{ minHeight: '45vh' }}>
-        <div className="spinner" />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} aria-busy="true">
+        <div className="skeleton skeleton-title" />
+        <div className="grid-2">
+          <div className="skeleton skeleton-panel" />
+          <div className="skeleton skeleton-panel" />
+        </div>
       </div>
     );
   }
@@ -316,9 +324,24 @@ export function AdminSettingsPage() {
                     {testResults.oauth.message}
                   </div>
                 )}
+                {!health.google_oauth_configured && (health.google_oauth_missing?.length > 0 || health.expected_google_redirect_uri) && (
+                  <div className="alert alert-warning" style={{ fontSize: '0.78rem', margin: '4px 0 0', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                    {health.google_oauth_missing?.length > 0 && (
+                      <span>Missing server env vars: <code>{health.google_oauth_missing.join(', ')}</code></span>
+                    )}
+                    {health.expected_google_redirect_uri && (
+                      <span>Authorized Redirect URI: <code style={{ wordBreak: 'break-all' }}>{health.expected_google_redirect_uri}</code></span>
+                    )}
+                  </div>
+                )}
+                {health.google_oauth_redirect_warning && (
+                  <div className="alert alert-warning" style={{ fontSize: '0.78rem', margin: '4px 0 0' }}>
+                    <span>{health.google_oauth_redirect_warning}</span>
+                  </div>
+                )}
 
                 <div className="subtle" style={{ fontSize: '0.76rem', paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-                  Set keys in <code>backend/.env</code> (never stored in database) and restart the backend server to activate.
+                  Set keys in server environment variables (Render dashboard in production, or <code>backend/.env</code> locally) and restart the backend to activate.
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>App Version</span><strong>v{health.app_version}</strong></div>
               </div>

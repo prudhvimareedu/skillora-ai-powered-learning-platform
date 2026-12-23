@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_admin
@@ -34,6 +34,8 @@ from app.models.entities import (
     UserSettings,
     UserSubscription,
 )
+from app.api.settings_support import invalidate_public_config_cache
+from app.api.subscriptions_payments import invalidate_public_plans_cache
 from app.services.email_service import is_smtp_configured, send_password_reset_email
 from app.services.gemini_service import is_gemini_configured
 from app.services.subscription_service import activate_plan_for_user, assign_free_subscription, sync_user_subscription
@@ -84,8 +86,16 @@ def _parse_date_range(range_key: str, start_date: Optional[str], end_date: Optio
 def admin_overview(admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     u_role = _user_role_id(db)
     base_users = db.query(User).filter(User.role_id == u_role, User.is_deleted.is_(False))
-    total_users = base_users.count()
-    active_users = base_users.filter(User.status == "active").count()
+    user_counts = (
+        db.query(
+            func.count(User.id),
+            func.coalesce(func.sum(case((User.status == "active", 1), else_=0)), 0),
+        )
+        .filter(User.role_id == u_role, User.is_deleted.is_(False))
+        .one()
+    )
+    total_users = int(user_counts[0] or 0)
+    active_users = int(user_counts[1] or 0)
 
     # Plan distribution
     plan_dist_rows = (
@@ -653,6 +663,7 @@ def admin_create_plan(
     db.flush()
     _log_admin(db, admin, "create_plan", "subscription_plan", str(plan.id), {"code": code}, get_client_ip(request))
     db.commit()
+    invalidate_public_plans_cache()
     return {"id": plan.id, "message": "Subscription plan created."}
 
 
@@ -681,6 +692,7 @@ def admin_update_plan(
     plan.sort_order = payload.sort_order
     _log_admin(db, admin, "update_plan", "subscription_plan", str(plan.id), {"name": plan.name, "price": plan.price_inr}, get_client_ip(request))
     db.commit()
+    invalidate_public_plans_cache()
     return {"message": "Plan updated. Existing active subscriptions retain their purchase-time snapshots."}
 
 
@@ -694,6 +706,7 @@ def admin_toggle_plan(plan_id: int, request: Request, admin: User = Depends(get_
     plan.is_active = not plan.is_active
     _log_admin(db, admin, "toggle_plan", "subscription_plan", str(plan.id), {"is_active": plan.is_active}, get_client_ip(request))
     db.commit()
+    invalidate_public_plans_cache()
     return {"is_active": plan.is_active}
 
 
@@ -904,10 +917,19 @@ def admin_analytics(
     e_dt = datetime.combine(e_date + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
     u_role = _user_role_id(db)
 
-    # User analytics
-    total_users = db.query(func.count(User.id)).filter(User.role_id == u_role, User.is_deleted.is_(False)).scalar() or 0
-    new_users = db.query(func.count(User.id)).filter(User.role_id == u_role, User.is_deleted.is_(False), User.created_at >= s_dt, User.created_at < e_dt).scalar() or 0
-    active_users = db.query(func.count(User.id)).filter(User.role_id == u_role, User.is_deleted.is_(False), User.status == "active").scalar() or 0
+    # User analytics (1 conditional aggregate query instead of 3 separate COUNTs)
+    u_row = (
+        db.query(
+            func.count(User.id),
+            func.coalesce(func.sum(case((User.created_at >= s_dt, case((User.created_at < e_dt, 1), else_=0)), else_=0)), 0),
+            func.coalesce(func.sum(case((User.status == "active", 1), else_=0)), 0),
+        )
+        .filter(User.role_id == u_role, User.is_deleted.is_(False))
+        .one()
+    )
+    total_users = int(u_row[0] or 0)
+    new_users = int(u_row[1] or 0)
+    active_users = int(u_row[2] or 0)
     inactive_users = max(0, total_users - active_users)
 
     # Growth series (1 range query bucketed in Python instead of up to 30 serial COUNT queries)
@@ -1079,6 +1101,7 @@ def update_platform_settings(
         setattr(ps, k, v)
     _log_admin(db, admin, "update_platform_settings", "platform", "1", updates, get_client_ip(request))
     db.commit()
+    invalidate_public_config_cache()
     return {"message": "Platform settings saved successfully."}
 
 
@@ -1122,6 +1145,20 @@ def system_health(admin: User = Depends(get_current_admin), db: Session = Depend
     except Exception:
         db_ok = False
     open_tickets = db.query(func.count(SupportRequest.id)).filter(SupportRequest.status == "open").scalar() or 0
+    missing_oauth = []
+    if not (settings.GOOGLE_CLIENT_ID or "").strip():
+        missing_oauth.append("GOOGLE_CLIENT_ID")
+    if not (settings.GOOGLE_CLIENT_SECRET or "").strip():
+        missing_oauth.append("GOOGLE_CLIENT_SECRET")
+    if not (settings.GOOGLE_REDIRECT_URI or "").strip():
+        missing_oauth.append("GOOGLE_REDIRECT_URI")
+    expected_redirect = f"{settings.resolve_frontend_url().rstrip('/')}/auth/google/callback"
+    redirect_warning = None
+    if settings.APP_ENV == "production" and (
+        "localhost" in (settings.GOOGLE_REDIRECT_URI or "")
+        or "127.0.0.1" in (settings.GOOGLE_REDIRECT_URI or "")
+    ):
+        redirect_warning = f"GOOGLE_REDIRECT_URI points to localhost in production. Update it to {expected_redirect}."
     return {
         "backend_status": "healthy",
         "database_status": "connected" if db_ok else "error",
@@ -1130,7 +1167,10 @@ def system_health(admin: User = Depends(get_current_admin), db: Session = Depend
         "gemini_model": settings.GEMINI_MODEL,
         "smtp_configured": is_smtp_configured(),
         "smtp_sender_email": settings.SMTP_SENDER_EMAIL,
-        "google_oauth_configured": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+        "google_oauth_configured": len(missing_oauth) == 0,
+        "google_oauth_missing": missing_oauth,
+        "google_oauth_redirect_warning": redirect_warning,
+        "expected_google_redirect_uri": expected_redirect,
         "google_redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "app_version": settings.APP_VERSION,
         "environment": settings.APP_ENV,
@@ -1202,6 +1242,14 @@ def test_google_oauth_config(admin: User = Depends(get_current_admin)):
         missing.append("GOOGLE_REDIRECT_URI")
     if missing:
         return {"ok": False, "message": f"Missing in server environment variables: {', '.join(missing)}"}
+    expected_redirect = f"{settings.resolve_frontend_url().rstrip('/')}/auth/google/callback"
+    if settings.APP_ENV == "production" and (
+        "localhost" in settings.GOOGLE_REDIRECT_URI or "127.0.0.1" in settings.GOOGLE_REDIRECT_URI
+    ):
+        return {
+            "ok": False,
+            "message": f"GOOGLE_REDIRECT_URI points to localhost in production. Set it to {expected_redirect} in Render and Google Cloud Console.",
+        }
     return {
         "ok": True,
         "message": f"Google OAuth configured. Redirect URI: {settings.GOOGLE_REDIRECT_URI}",

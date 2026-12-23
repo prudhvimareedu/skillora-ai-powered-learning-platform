@@ -723,3 +723,128 @@ def test_batched_dashboard_and_admin_endpoints_match_expected_shapes(client):
     assert pay_hist.status_code == 200
     assert "transactions" in pay_hist.json()
 
+
+def test_google_oauth_config_diagnostics_and_callback_flows(client, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+    from app.core.config import settings
+    from app.models.entities import User
+
+    # 1. Partial config (Client ID set, Secret missing) MUST report configured=False + exact missing list
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "test-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "")
+    monkeypatch.setattr(settings, "GOOGLE_REDIRECT_URI", "https://skillora.example.com/auth/google/callback")
+    r_partial = client.get("/api/auth/google/url")
+    assert r_partial.status_code == 200
+    assert r_partial.json()["configured"] is False
+    assert "GOOGLE_CLIENT_SECRET" in r_partial.json()["missing"]
+
+    # 2. Full config returns OAuth URL with state and exact redirect URI
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(settings, "CORS_ORIGINS", "https://skillora.example.com")
+    monkeypatch.setattr(settings, "FRONTEND_URL", "https://skillora.example.com")
+    r_ok = client.get("/api/auth/google/url")
+    assert r_ok.status_code == 200
+    assert r_ok.json()["configured"] is True
+    assert r_ok.json()["state"]
+    assert "state=" in r_ok.json()["url"]
+    assert "redirect_uri=https%3A%2F%2Fskillora.example.com%2Fauth%2Fgoogle%2Fcallback" in r_ok.json()["url"]
+
+    # 3. Admin system-health warns if GOOGLE_REDIRECT_URI points to localhost in production
+    admin_headers = _login_admin(client)
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "GOOGLE_REDIRECT_URI", "http://localhost:5173/auth/google/callback")
+    h = client.get("/api/admin/settings/system-health", headers=admin_headers)
+    assert h.status_code == 200
+    assert h.json()["google_oauth_redirect_warning"]
+    chk = client.post("/api/admin/settings/test-google-oauth", headers=admin_headers)
+    assert chk.status_code == 200
+    assert chk.json()["ok"] is False
+    assert "localhost" in chk.json()["message"].lower()
+
+    # 4. Callback links existing verified user (no duplicate created) & blocks invalid issuer & blocks admin login
+    monkeypatch.setattr(settings, "APP_ENV", "test")
+    monkeypatch.setattr(settings, "GOOGLE_REDIRECT_URI", "https://skillora.example.com/auth/google/callback")
+    _register_and_login(client, email="oauthmatch@test.com", password="Password123!")
+
+    def make_mock_client(tokeninfo_payload):
+        token_resp = MagicMock(status_code=200)
+        token_resp.json.return_value = {"id_token": "fake-id-token"}
+        info_resp = MagicMock(status_code=200)
+        info_resp.json.return_value = tokeninfo_payload
+        inst = AsyncMock()
+        inst.post = AsyncMock(return_value=token_resp)
+        inst.get = AsyncMock(return_value=info_resp)
+        cm = AsyncMock()
+        cm.__aenter__ = AsyncMock(return_value=inst)
+        cm.__aexit__ = AsyncMock(return_value=None)
+        return cm
+
+    # Invalid issuer rejected
+    with patch("app.api.auth.httpx.AsyncClient", return_value=make_mock_client({
+        "aud": "test-id.apps.googleusercontent.com",
+        "iss": "https://evil.example",
+        "email_verified": "true",
+        "email": "oauthmatch@test.com",
+        "sub": "google-sub-1",
+    })):
+        bad_iss = client.post("/api/auth/google/callback", json={"code": "c1", "redirect_uri": "https://skillora.example.com/auth/google/callback"})
+        assert bad_iss.status_code == 400
+
+    # Valid verified email links existing user without duplicate row
+    with patch("app.api.auth.httpx.AsyncClient", return_value=make_mock_client({
+        "aud": "test-id.apps.googleusercontent.com",
+        "iss": "https://accounts.google.com",
+        "email_verified": "true",
+        "email": "oauthmatch@test.com",
+        "sub": "google-sub-1",
+        "name": "OAuth User",
+    })):
+        linked = client.post("/api/auth/google/callback", json={"code": "c2", "redirect_uri": "https://skillora.example.com/auth/google/callback"})
+        assert linked.status_code == 200
+        assert linked.json()["user"]["email"] == "oauthmatch@test.com"
+        db = TestingSessionLocal()
+        assert db.query(User).filter(User.email == "oauthmatch@test.com").count() == 1
+        db.close()
+
+    # Password login STILL works after Google linking
+    pw_ok = client.post("/api/auth/login", json={"email": "oauthmatch@test.com", "password": "Password123!"})
+    assert pw_ok.status_code == 200
+
+    # Admin account blocked from Google OAuth login
+    with patch("app.api.auth.httpx.AsyncClient", return_value=make_mock_client({
+        "aud": "test-id.apps.googleusercontent.com",
+        "iss": "https://accounts.google.com",
+        "email_verified": "true",
+        "email": "admin@skilloratest.com",
+        "sub": "google-admin-sub",
+    })):
+        adm_blk = client.post("/api/auth/google/callback", json={"code": "c3", "redirect_uri": "https://skillora.example.com/auth/google/callback"})
+        assert adm_blk.status_code == 403
+
+
+def test_public_caches_invalidate_on_admin_updates(client):
+    from app.api.settings_support import invalidate_public_config_cache
+    from app.api.subscriptions_payments import invalidate_public_plans_cache
+
+    invalidate_public_config_cache()
+    invalidate_public_plans_cache()
+    admin_headers = _login_admin(client)
+
+    c1 = client.get("/api/support/public-config").json()
+    orig_tagline = c1["tagline"]
+    assert client.put("/api/admin/settings", json={"tagline": "Updated Tagline Test"}, headers=admin_headers).status_code == 200
+    c2 = client.get("/api/support/public-config").json()
+    assert c2["tagline"] == "Updated Tagline Test"
+    # Restore tagline
+    client.put("/api/admin/settings", json={"tagline": orig_tagline}, headers=admin_headers)
+
+    p1 = client.get("/api/subscriptions/plans").json()["plans"]
+    starter = next(p for p in p1 if p["code"] == "starter")
+    orig_name = starter["name"]
+    payload = {**starter, "name": "Starter Plus"}
+    assert client.put(f"/api/admin/subscriptions/plans/{starter['id']}", json=payload, headers=admin_headers).status_code == 200
+    p2 = client.get("/api/subscriptions/plans").json()["plans"]
+    assert any(p["name"] == "Starter Plus" for p in p2)
+    # Restore plan name
+    client.put(f"/api/admin/subscriptions/plans/{starter['id']}", json={**starter, "name": orig_name}, headers=admin_headers)
+

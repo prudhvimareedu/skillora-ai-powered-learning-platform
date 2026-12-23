@@ -1,5 +1,6 @@
 import re
 from datetime import timedelta
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -153,10 +154,21 @@ def mark_all_read(user: User = Depends(get_current_user), db: Session = Depends(
     return {"message": "All notifications marked as read."}
 
 
+_PUBLIC_CONFIG_CACHE = {"value": None, "expires_at": 0.0}
+
+
+def invalidate_public_config_cache() -> None:
+    _PUBLIC_CONFIG_CACHE["value"] = None
+    _PUBLIC_CONFIG_CACHE["expires_at"] = 0.0
+
+
 @support_router.get("/public-config")
 def get_public_platform_config(db: Session = Depends(get_db)):
+    now = time.monotonic()
+    if _PUBLIC_CONFIG_CACHE["value"] is not None and now < _PUBLIC_CONFIG_CACHE["expires_at"]:
+        return _PUBLIC_CONFIG_CACHE["value"]
     ps = db.query(PlatformSettings).first()
-    return {
+    data = {
         "site_name": ps.site_name if ps else "Skillora",
         "tagline": ps.tagline if ps else "Learn. Improve. Achieve.",
         "logo_url": ps.logo_url if ps else None,
@@ -164,6 +176,9 @@ def get_public_platform_config(db: Session = Depends(get_db)):
         "maintenance_mode": ps.maintenance_mode if ps else False,
         "maintenance_message": ps.maintenance_message if ps else "",
     }
+    _PUBLIC_CONFIG_CACHE["value"] = data
+    _PUBLIC_CONFIG_CACHE["expires_at"] = now + 30.0
+    return data
 
 
 @support_router.post("/contact")

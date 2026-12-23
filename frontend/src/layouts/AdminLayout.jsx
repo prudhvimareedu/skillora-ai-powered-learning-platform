@@ -18,6 +18,7 @@ import {
 import { Logo } from '../components/Logo';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api';
+import { prefetchRoute } from '../routes/prefetch';
 
 export function AdminLayout() {
   const { user, settings, updatePreferences, logout } = useApp();
@@ -86,6 +87,8 @@ export function AdminLayout() {
                 to={item.to}
                 end={item.end}
                 onClick={() => setMobileOpen(false)}
+                onMouseEnter={() => prefetchRoute(item.to)}
+                onFocus={() => prefetchRoute(item.to)}
                 className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
               >
                 <Icon size={18} />

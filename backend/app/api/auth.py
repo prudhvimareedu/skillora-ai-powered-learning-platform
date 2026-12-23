@@ -531,17 +531,35 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 
 @router.get("/google/url")
 def google_oauth_url():
-    if not settings.GOOGLE_CLIENT_ID:
-        return {"configured": False, "url": None, "message": "Google OAuth is not configured on the server."}
+    missing = []
+    if not (settings.GOOGLE_CLIENT_ID or "").strip():
+        missing.append("GOOGLE_CLIENT_ID")
+    if not (settings.GOOGLE_CLIENT_SECRET or "").strip():
+        missing.append("GOOGLE_CLIENT_SECRET")
+    if not (settings.GOOGLE_REDIRECT_URI or "").strip():
+        missing.append("GOOGLE_REDIRECT_URI")
+    if missing:
+        return {
+            "configured": False,
+            "url": None,
+            "missing": missing,
+            "message": f"Google OAuth is not configured on the server. Missing: {', '.join(missing)}.",
+        }
+    state = secrets.token_urlsafe(24)
     params = {
-        "client_id": settings.GOOGLE_CLIENT_ID,
-        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+        "client_id": settings.GOOGLE_CLIENT_ID.strip(),
+        "redirect_uri": settings.GOOGLE_REDIRECT_URI.strip(),
         "response_type": "code",
         "scope": "openid email profile",
         "access_type": "offline",
         "prompt": "select_account",
+        "state": state,
     }
-    return {"configured": True, "url": f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"}
+    return {
+        "configured": True,
+        "state": state,
+        "url": f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}",
+    }
 
 
 @router.post("/google/callback")
@@ -595,10 +613,14 @@ async def google_oauth_callback(
 
     if info.get("aud") != settings.GOOGLE_CLIENT_ID:
         raise HTTPException(status_code=400, detail="Google token audience mismatch.")
+    if info.get("iss") and info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise HTTPException(status_code=400, detail="Invalid Google token issuer.")
     if str(info.get("email_verified")).lower() not in ("true", "1"):
         raise HTTPException(status_code=400, detail="Google email address is not verified.")
 
     email = (info.get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=400, detail="Google account did not return an email address.")
     google_sub = info.get("sub")
     full_name = (info.get("name") or email.split("@")[0]).strip()
     avatar_url = info.get("picture")
