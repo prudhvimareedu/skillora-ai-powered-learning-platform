@@ -680,3 +680,46 @@ def test_interview_next_question_failure_surfaces_error(client):
     assert "next_question_error" in body
     assert "Temporary 503 overload" in body["next_question_error"]
 
+
+def test_batched_dashboard_and_admin_endpoints_match_expected_shapes(client):
+    user_headers, _ = _register_and_login(client, email="perfuser@test.com")
+    admin_headers = _login_admin(client)
+
+    dash = client.get("/api/dashboard/summary", headers=user_headers)
+    assert dash.status_code == 200
+    d = dash.json()
+    assert len(d["charts"]["daily_activity"]) == 7
+    assert len(d["charts"]["weekly_activity"]) == 4
+    assert len(d["charts"]["tool_usage"]) == 4
+    assert set(d["usage"].keys()) == {"chat", "resume", "summarizer", "interview"}
+
+    ov = client.get("/api/admin/overview", headers=admin_headers)
+    assert ov.status_code == 200
+    o = ov.json()
+    assert len(o["charts"]["registration_growth"]) == 14
+    assert len(o["charts"]["revenue_growth"]) == 14
+
+    an = client.get("/api/admin/analytics?range=30d", headers=admin_headers)
+    assert an.status_code == 200
+    assert an.json()["users"]["total"] >= 1
+
+    plans = client.get("/api/admin/subscriptions/plans", headers=admin_headers)
+    assert plans.status_code == 200
+    assert len(plans.json()["plans"]) >= 4
+
+    enq_sum = client.get("/api/admin/enquiries/summary", headers=admin_headers)
+    assert enq_sum.status_code == 200
+    assert set(enq_sum.json().keys()) >= {"total", "new", "in_progress", "resolved", "closed", "unread"}
+
+    enq_list = client.get("/api/admin/enquiries", headers=admin_headers)
+    assert enq_list.status_code == 200
+    assert "enquiries" in enq_list.json()
+
+    users_list = client.get("/api/admin/users", headers=admin_headers)
+    assert users_list.status_code == 200
+    assert users_list.json()["total"] >= 1
+
+    pay_hist = client.get("/api/payments/history", headers=user_headers)
+    assert pay_hist.status_code == 200
+    assert "transactions" in pay_hist.json()
+

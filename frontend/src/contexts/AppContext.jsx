@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, getErrorMessage, tokenStorage } from '../services/api';
 import { translations } from '../i18n/translations';
 
@@ -133,23 +133,38 @@ export function AppProvider({ children }) {
     [settings.language]
   );
 
+  const contextValue = useMemo(
+    () => ({
+      user,
+      setUser,
+      authLoading,
+      settings,
+      updatePreferences,
+      platformConfig,
+      refreshPlatformConfig,
+      refreshUser,
+      setAuthSession,
+      logout,
+      showToast,
+      t,
+    }),
+    [
+      user,
+      authLoading,
+      settings,
+      updatePreferences,
+      platformConfig,
+      refreshPlatformConfig,
+      refreshUser,
+      setAuthSession,
+      logout,
+      showToast,
+      t,
+    ]
+  );
+
   return (
-    <AppContext.Provider
-      value={{
-        user,
-        setUser,
-        authLoading,
-        settings,
-        updatePreferences,
-        platformConfig,
-        refreshPlatformConfig,
-        refreshUser,
-        setAuthSession,
-        logout,
-        showToast,
-        t,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
       <div className="toast-container" aria-live="polite">
         {toasts.map((toast) => (

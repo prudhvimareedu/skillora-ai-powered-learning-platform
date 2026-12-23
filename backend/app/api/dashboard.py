@@ -67,41 +67,55 @@ def record_heartbeat(
 @router.get("/summary")
 def get_dashboard_summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     sub = sync_user_subscription(db, user.id)
-    usage = get_usage_counts(db, user.id)
+    usage = get_usage_counts(db, user.id, sub=sub)
     profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
 
     now = utc_now()
     today = now.date()
-    week_start = today - timedelta(days=6)
+    range_start = today - timedelta(days=27)
 
-    # Total active time in seconds
+    # Batched active seconds: all-time total + per-day map for last 28 days (2 queries instead of 12)
     total_active_seconds = int(
         db.query(func.coalesce(func.sum(UserActivitySession.active_seconds), 0))
         .filter(UserActivitySession.user_id == user.id)
         .scalar()
         or 0
     )
+    active_by_day_rows = (
+        db.query(
+            UserActivitySession.activity_date,
+            func.coalesce(func.sum(UserActivitySession.active_seconds), 0),
+        )
+        .filter(
+            UserActivitySession.user_id == user.id,
+            UserActivitySession.activity_date >= range_start,
+            UserActivitySession.activity_date <= today,
+        )
+        .group_by(UserActivitySession.activity_date)
+        .all()
+    )
+    active_by_day = {r[0]: int(r[1] or 0) for r in active_by_day_rows}
+
+    # Batched AI requests per day for last 28 days (1 query instead of 11)
+    reqs_by_day_rows = (
+        db.query(AIUsageRecord.usage_date, func.count(AIUsageRecord.id))
+        .filter(
+            AIUsageRecord.user_id == user.id,
+            AIUsageRecord.usage_date >= range_start,
+            AIUsageRecord.usage_date <= today,
+            AIUsageRecord.status == "success",
+        )
+        .group_by(AIUsageRecord.usage_date)
+        .all()
+    )
+    reqs_by_day = {r[0]: int(r[1] or 0) for r in reqs_by_day_rows}
 
     # Daily active time & AI requests over last 7 days
     daily_activity = []
     for offset in range(6, -1, -1):
         d = today - timedelta(days=offset)
-        secs = int(
-            db.query(func.coalesce(func.sum(UserActivitySession.active_seconds), 0))
-            .filter(UserActivitySession.user_id == user.id, UserActivitySession.activity_date == d)
-            .scalar()
-            or 0
-        )
-        reqs = int(
-            db.query(func.count(AIUsageRecord.id))
-            .filter(
-                AIUsageRecord.user_id == user.id,
-                AIUsageRecord.usage_date == d,
-                AIUsageRecord.status == "success",
-            )
-            .scalar()
-            or 0
-        )
+        secs = active_by_day.get(d, 0)
+        reqs = reqs_by_day.get(d, 0)
         daily_activity.append(
             {
                 "date": d.isoformat(),
@@ -116,27 +130,8 @@ def get_dashboard_summary(user: User = Depends(get_current_user), db: Session = 
     for w in range(3, -1, -1):
         end_d = today - timedelta(days=w * 7)
         start_d = end_d - timedelta(days=6)
-        secs = int(
-            db.query(func.coalesce(func.sum(UserActivitySession.active_seconds), 0))
-            .filter(
-                UserActivitySession.user_id == user.id,
-                UserActivitySession.activity_date >= start_d,
-                UserActivitySession.activity_date <= end_d,
-            )
-            .scalar()
-            or 0
-        )
-        reqs = int(
-            db.query(func.count(AIUsageRecord.id))
-            .filter(
-                AIUsageRecord.user_id == user.id,
-                AIUsageRecord.usage_date >= start_d,
-                AIUsageRecord.usage_date <= end_d,
-                AIUsageRecord.status == "success",
-            )
-            .scalar()
-            or 0
-        )
+        secs = sum(active_by_day.get(start_d + timedelta(days=i), 0) for i in range(7))
+        reqs = sum(reqs_by_day.get(start_d + timedelta(days=i), 0) for i in range(7))
         weekly_activity.append(
             {
                 "week": f"{start_d.strftime('%b %d')}–{end_d.strftime('%d')}",
@@ -145,25 +140,23 @@ def get_dashboard_summary(user: User = Depends(get_current_user), db: Session = 
             }
         )
 
-    # Tool usage breakdown (all time successful)
-    tool_totals = []
-    for tool_key, label in [
-        ("chat", "AI Chat"),
-        ("resume", "Resume Analyzer"),
-        ("summarizer", "Text Summarizer"),
-        ("interview", "Interview Prep"),
-    ]:
-        count = int(
-            db.query(func.count(AIUsageRecord.id))
-            .filter(
-                AIUsageRecord.user_id == user.id,
-                AIUsageRecord.tool_name == tool_key,
-                AIUsageRecord.status == "success",
-            )
-            .scalar()
-            or 0
-        )
-        tool_totals.append({"tool": tool_key, "name": label, "count": count})
+    # Tool usage breakdown (all time successful, 1 grouped query instead of 4)
+    tool_count_rows = (
+        db.query(AIUsageRecord.tool_name, func.count(AIUsageRecord.id))
+        .filter(AIUsageRecord.user_id == user.id, AIUsageRecord.status == "success")
+        .group_by(AIUsageRecord.tool_name)
+        .all()
+    )
+    tool_count_map = {r[0]: int(r[1] or 0) for r in tool_count_rows}
+    tool_totals = [
+        {"tool": tool_key, "name": label, "count": tool_count_map.get(tool_key, 0)}
+        for tool_key, label in [
+            ("chat", "AI Chat"),
+            ("resume", "Resume Analyzer"),
+            ("summarizer", "Text Summarizer"),
+            ("interview", "Interview Prep"),
+        ]
+    ]
 
     total_ai_requests = sum(t["count"] for t in tool_totals)
     today_requests = daily_activity[-1]["requests"] if daily_activity else 0

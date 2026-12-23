@@ -34,7 +34,11 @@ export function AdminLayout() {
 
   useEffect(() => {
     loadUnread();
-    const timer = setInterval(loadUnread, 30000);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        loadUnread();
+      }
+    }, 30000);
     window.addEventListener('skillora:enquiries-updated', loadUnread);
     return () => {
       clearInterval(timer);

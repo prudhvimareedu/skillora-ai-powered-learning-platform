@@ -343,23 +343,28 @@ def list_interview_sessions(user: User = Depends(get_current_user), db: Session 
         .order_by(InterviewSession.created_at.desc())
         .all()
     )
-    out = []
-    for s in items:
-        rep = db.query(InterviewReport).filter(InterviewReport.session_id == s.id).first()
-        out.append(
-            {
-                "id": s.id,
-                "job_role": s.job_role,
-                "difficulty": s.difficulty,
-                "total_questions": s.total_questions,
-                "current_question_index": s.current_question_index,
-                "status": s.status,
-                "overall_score": rep.overall_score if rep else None,
-                "context_attachment_name": s.context_attachment_name,
-                "created_at": s.created_at.isoformat(),
-                "completed_at": s.completed_at.isoformat() if s.completed_at else None,
-            }
-        )
+    # Batch-load report scores in 1 query instead of N+1 per session
+    score_map = {}
+    if items:
+        s_ids = [s.id for s in items]
+        for rep in db.query(InterviewReport.session_id, InterviewReport.overall_score).filter(InterviewReport.session_id.in_(s_ids)).all():
+            score_map[rep[0]] = rep[1]
+
+    out = [
+        {
+            "id": s.id,
+            "job_role": s.job_role,
+            "difficulty": s.difficulty,
+            "total_questions": s.total_questions,
+            "current_question_index": s.current_question_index,
+            "status": s.status,
+            "overall_score": score_map.get(s.id),
+            "context_attachment_name": s.context_attachment_name,
+            "created_at": s.created_at.isoformat(),
+            "completed_at": s.completed_at.isoformat() if s.completed_at else None,
+        }
+        for s in items
+    ]
     return {"sessions": out}
 
 

@@ -17,7 +17,8 @@ def _build_engine(database_url: str):
     else:
         kwargs["pool_size"] = 5
         kwargs["max_overflow"] = 10
-        kwargs["pool_recycle"] = 1800
+        kwargs["pool_recycle"] = 300
+        kwargs["connect_args"] = {"connect_timeout": 10}
 
     eng = create_engine(database_url, **kwargs)
 

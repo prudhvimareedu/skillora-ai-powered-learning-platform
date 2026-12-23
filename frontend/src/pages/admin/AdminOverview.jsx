@@ -47,8 +47,20 @@ export function AdminOverview() {
 
   if (loading) {
     return (
-      <div className="loading-screen" style={{ minHeight: '50vh' }}>
-        <div className="spinner" />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} aria-busy="true">
+        <div className="skeleton skeleton-title" />
+        <div className="grid-3">
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+        </div>
+        <div className="grid-2">
+          <div className="skeleton skeleton-panel" />
+          <div className="skeleton skeleton-panel" />
+        </div>
       </div>
     );
   }

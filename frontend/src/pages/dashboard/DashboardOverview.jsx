@@ -77,9 +77,18 @@ export function DashboardOverview() {
 
   if (loading) {
     return (
-      <div className="loading-screen" style={{ minHeight: '50vh' }}>
-        <div className="spinner" />
-        <p className="muted">{t('loading')}</p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} aria-busy="true">
+        <div className="skeleton skeleton-title" />
+        <div className="grid-4">
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+        </div>
+        <div className="grid-2">
+          <div className="skeleton skeleton-panel" />
+          <div className="skeleton skeleton-panel" />
+        </div>
       </div>
     );
   }
