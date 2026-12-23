@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Edit3, Plus, Power } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { api, API_BASE_URL, getErrorMessage, tokenStorage } from '../../services/api';
+import { api, downloadAuthenticatedFile, getErrorMessage } from '../../services/api';
 
 export function AdminSubscriptionsPage() {
   const { showToast } = useApp();
@@ -276,18 +276,12 @@ export function AdminTransactionsPage() {
   }, [statusFilter]);
 
   const exportCsv = async () => {
-    const token = tokenStorage.getAccess();
-    const res = await fetch(`${API_BASE_URL}/api/admin/transactions/export/csv`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'skillora-transactions.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      await downloadAuthenticatedFile('/api/admin/transactions/export/csv', 'skillora-transactions.csv');
+      showToast('Transactions CSV exported.', 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not export transactions CSV.'), 'error');
+    }
   };
 
   return (

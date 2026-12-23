@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Bell, Download, Globe, Moon, Palette, Save, ShieldAlert, Sun, Trash2 } from 'lucide-react';
 import { PasswordInput } from '../../components/PasswordInput';
 import { useApp } from '../../contexts/AppContext';
-import { api, API_BASE_URL, getErrorMessage, tokenStorage } from '../../services/api';
+import { api, downloadAuthenticatedFile, getErrorMessage } from '../../services/api';
 
 export function SettingsPage() {
   const { settings, updatePreferences, showToast, t } = useApp();
@@ -403,21 +403,10 @@ export function AccountPage() {
 
   const handleDownloadData = async () => {
     try {
-      const token = tokenStorage.getAccess();
-      const res = await fetch(`${API_BASE_URL}/api/profile/export-data`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        credentials: 'include',
-      });
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'skillora-my-data.json';
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadAuthenticatedFile('/api/profile/export-data', 'skillora-my-data.json');
       showToast('Personal data export downloaded.', 'success');
     } catch (err) {
-      showToast(getErrorMessage(err), 'error');
+      showToast(getErrorMessage(err, 'Could not export personal data.'), 'error');
     }
   };
 

@@ -74,6 +74,9 @@ export function InterviewPrepPage() {
       setSession(res.data);
       setAnswer('');
       setAnswerFile(null);
+      if (res.data?.next_question_error) {
+        showToast(res.data.next_question_error, 'warning');
+      }
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     } finally {
@@ -267,6 +270,15 @@ export function InterviewPrepPage() {
                 </button>
               </div>
             </form>
+          )}
+
+          {/* Recovery notice if next question could not be generated after evaluation */}
+          {session.status !== 'completed' && !currentQuestion && answeredCount > 0 && (
+            <div className="alert alert-warning">
+              <span>
+                All available questions have been answered and evaluated. Click <strong>Finish &amp; Generate Report</strong> above to get your final interview report.
+              </span>
+            </div>
           )}
 
           {/* Final Report */}

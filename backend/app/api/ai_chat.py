@@ -275,10 +275,12 @@ async def send_chat_message(
             record_ai_usage(stream_db, user_id_val, "chat", plan_code, status="success", tokens_used=total_tokens)
             yield _sse_event({"type": "done", "assistant_message_id": assistant_msg.id, "content": final_text})
         except GeminiServiceError as exc:
+            stream_db.rollback()
             # Never charge quota on provider failure
             record_ai_usage(stream_db, user_id_val, "chat", plan_code, status="failed", tokens_used=0)
             yield _sse_event({"type": "error", "message": exc.message, "status_code": exc.status_code})
         except Exception as exc:
+            stream_db.rollback()
             record_ai_usage(stream_db, user_id_val, "chat", plan_code, status="failed", tokens_used=0)
             yield _sse_event({"type": "error", "message": f"Unexpected error: {exc}", "status_code": 500})
         finally:
@@ -348,13 +350,21 @@ async def regenerate_last_response(
                 content=final_text,
             )
             stream_db.add(assistant_msg)
+            c_obj = stream_db.query(ChatConversation).filter(ChatConversation.id == conv_id_val).first()
+            if c_obj:
+                c_obj.updated_at = utc_now()
             stream_db.commit()
             stream_db.refresh(assistant_msg)
             record_ai_usage(stream_db, user_id_val, "chat", plan_code, status="success", tokens_used=total_tokens)
             yield _sse_event({"type": "done", "assistant_message_id": assistant_msg.id, "content": final_text})
         except GeminiServiceError as exc:
+            stream_db.rollback()
             record_ai_usage(stream_db, user_id_val, "chat", plan_code, status="failed", tokens_used=0)
             yield _sse_event({"type": "error", "message": exc.message, "status_code": exc.status_code})
+        except Exception as exc:
+            stream_db.rollback()
+            record_ai_usage(stream_db, user_id_val, "chat", plan_code, status="failed", tokens_used=0)
+            yield _sse_event({"type": "error", "message": f"Unexpected error: {exc}", "status_code": 500})
         finally:
             stream_db.close()
 

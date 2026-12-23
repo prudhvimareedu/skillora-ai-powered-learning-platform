@@ -209,6 +209,9 @@ export function ChatAssistantPage() {
       });
     } catch (err) {
       showToast(err.message, 'error');
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...m, content: `⚠️ ${err.message}` } : m))
+      );
     } finally {
       setStreaming(false);
     }

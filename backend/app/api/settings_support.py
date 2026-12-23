@@ -1,3 +1,5 @@
+import re
+from datetime import timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -173,10 +175,29 @@ def submit_contact(payload: ContactRequest, db: Session = Depends(get_db)):
         "bug": "Technical Support",
         "feedback": "Feedback and Suggestions",
     }
-    clean_name = payload.name.strip()
+    def _clean(val: str) -> str:
+        return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", val or "").strip()
+
+    clean_name = _clean(payload.name)
     clean_email = payload.email.strip().lower()
-    clean_subject = payload.subject.strip()
-    clean_message = payload.message.strip()
+    clean_subject = _clean(payload.subject)
+    clean_message = _clean(payload.message)
+
+    cutoff = utc_now() - timedelta(seconds=60)
+    dup = (
+        db.query(ContactEnquiry)
+        .filter(
+            ContactEnquiry.email == clean_email,
+            ContactEnquiry.subject == clean_subject,
+            ContactEnquiry.created_at >= cutoff,
+        )
+        .first()
+    )
+    if dup:
+        raise HTTPException(
+            status_code=429,
+            detail="A matching enquiry was just submitted. Please wait a moment before sending again.",
+        )
 
     linked_user = db.query(User).filter(User.email == clean_email, User.is_deleted.is_(False)).first()
 

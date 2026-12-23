@@ -383,13 +383,29 @@ def refresh_session(payload: RefreshRequest, request: Request, response: Respons
     }
 
 
+def _clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie(
+        "skillora_access_token",
+        path="/",
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
+    )
+    response.delete_cookie(
+        "skillora_refresh_token",
+        path="/api/auth",
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
+    )
+
+
 @router.post("/logout")
 def logout(response: Response, ctx=Depends(get_current_user_and_session), db: Session = Depends(get_db)):
     _user, auth_session = ctx
     auth_session.revoked_at = utc_now()
     db.commit()
-    response.delete_cookie("skillora_access_token", path="/")
-    response.delete_cookie("skillora_refresh_token", path="/api/auth")
+    _clear_auth_cookies(response)
     return {"message": "Logged out successfully."}
 
 
@@ -401,8 +417,7 @@ def logout_all(response: Response, ctx=Depends(get_current_user_and_session), db
         {"revoked_at": now}
     )
     db.commit()
-    response.delete_cookie("skillora_access_token", path="/")
-    response.delete_cookie("skillora_refresh_token", path="/api/auth")
+    _clear_auth_cookies(response)
     return {"message": "All sessions have been revoked."}
 
 
@@ -539,7 +554,14 @@ async def google_oauth_callback(
     if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
         raise HTTPException(status_code=503, detail="Google OAuth is not configured on the server.")
 
-    redirect_uri = payload.redirect_uri or settings.GOOGLE_REDIRECT_URI
+    redirect_uri = (payload.redirect_uri or settings.GOOGLE_REDIRECT_URI).strip()
+    allowed_redirects = {settings.GOOGLE_REDIRECT_URI.strip()}
+    for origin in settings.cors_origins_list:
+        clean_origin = origin.strip().rstrip("/")
+        if clean_origin:
+            allowed_redirects.add(f"{clean_origin}/auth/google/callback")
+    if redirect_uri not in allowed_redirects:
+        raise HTTPException(status_code=400, detail="Invalid Google OAuth redirect URI.")
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
             token_resp = await client.post(

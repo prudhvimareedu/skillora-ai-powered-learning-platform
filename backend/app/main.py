@@ -1,7 +1,10 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+logger = logging.getLogger(__name__)
 
 from app.api.admin import admin_router
 from app.api.ai_chat import router as ai_chat_router
@@ -27,6 +30,13 @@ from app.models import entities  # noqa: F401 - ensure all models registered
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if settings.APP_ENV == "production":
+        if "dev-insecure" in settings.JWT_SECRET_KEY or len(settings.JWT_SECRET_KEY) < 32:
+            logger.warning("JWT_SECRET_KEY appears weak or default in production. Set a strong secret in Render.")
+        if "localhost" in settings.FRONTEND_URL or "127.0.0.1" in settings.FRONTEND_URL:
+            logger.warning("FRONTEND_URL (%s) points to loopback in production.", settings.FRONTEND_URL)
+        if not settings.normalized_database_url.startswith("postgresql"):
+            logger.warning("DATABASE_URL is not PostgreSQL in production; data may not persist on ephemeral disks.")
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -49,6 +59,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 app.add_middleware(RateLimitMiddleware, max_requests_per_minute=settings.RATE_LIMIT_REQUESTS_PER_MINUTE)
 

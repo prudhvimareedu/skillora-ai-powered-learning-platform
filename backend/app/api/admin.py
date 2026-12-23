@@ -1114,7 +1114,7 @@ async def test_gemini_connection(admin: User = Depends(get_current_admin)):
     from app.services.gemini_service import GeminiServiceError, generate_content
 
     if not is_gemini_configured():
-        return {"ok": False, "message": "GEMINI_API_KEY is missing in backend/.env."}
+        return {"ok": False, "message": "GEMINI_API_KEY is missing in server environment variables."}
     start = time.monotonic()
     try:
         text, tokens = await generate_content(
@@ -1141,7 +1141,7 @@ def test_smtp_connection(admin: User = Depends(get_current_admin)):
     import ssl
 
     if not is_smtp_configured():
-        return {"ok": False, "message": "SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD is missing in backend/.env."}
+        return {"ok": False, "message": "SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD is missing in server environment variables."}
     try:
         context = ssl.create_default_context()
         if settings.SMTP_USE_SSL:
@@ -1170,7 +1170,7 @@ def test_google_oauth_config(admin: User = Depends(get_current_admin)):
     if not settings.GOOGLE_REDIRECT_URI:
         missing.append("GOOGLE_REDIRECT_URI")
     if missing:
-        return {"ok": False, "message": f"Missing in backend/.env: {', '.join(missing)}"}
+        return {"ok": False, "message": f"Missing in server environment variables: {', '.join(missing)}"}
     return {
         "ok": True,
         "message": f"Google OAuth configured. Redirect URI: {settings.GOOGLE_REDIRECT_URI}",

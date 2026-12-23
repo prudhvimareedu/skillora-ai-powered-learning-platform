@@ -92,10 +92,26 @@ async def save_uploaded_file(
 
 
 def read_stored_file_bytes(record: UploadedFile) -> bytes:
-    path = _upload_root() / record.stored_filename
+    root = _upload_root()
+    path = (root / os.path.basename(record.stored_filename)).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid file path.") from exc
     if not path.exists():
         raise HTTPException(status_code=404, detail="Stored file not found.")
     return path.read_bytes()
+
+
+def delete_stored_file(record: UploadedFile) -> None:
+    try:
+        root = _upload_root()
+        path = (root / os.path.basename(record.stored_filename)).resolve()
+        path.relative_to(root)
+        if path.exists():
+            path.unlink()
+    except Exception:
+        pass
 
 
 def extract_text_from_bytes(content: bytes, filename: str) -> str:
